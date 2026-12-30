@@ -5,3 +5,9 @@ export const SCENE = {
   world: 'World',
   ui: 'UI',
 } as const;
+
+/** Ключи общего реестра игры (game.registry). */
+export const REG = {
+  /** SaveSession: состояние игры и сохранения. Сцены берут его через getSession(). */
+  session: 'session',
+} as const;

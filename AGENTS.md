@@ -29,6 +29,7 @@
 | `npm run check:offline` | Типы ядра и тесты без node_modules |
 | `npm run build` | Сборка в `dist/` |
 | `npm run shots -- <chromium> [папка]` | Сборка для разработки и скриншоты в 8 размерах окна (`tools/shots/shoot.ts`) |
+| `npm run save-check -- <chromium>` | Проверка сохранений в браузере: автосохранение, уход со страницы, порча, экспорт, импорт, сброс (`tools/shots/save-check.ts`) |
 | `npm run pack:src` | Архив исходников `out/drevo-mirov-src.zip` |
 | `npm run pack:yandex` | Сборка и архив для загрузки в Яндекс Игры `out/drevo-mirov-yandex.zip` |
 
@@ -62,7 +63,7 @@ chmod +x chromium && mkdir -p swiftshader aws && tar -xf swiftshader.tar -C swif
 src/
   core/      логика: числа, формулы, тик, доход в отсутствие игрока, престиж. Без Phaser
   content/   данные: ярусы, улучшения, ресурсы, помощники
-  save/      схема сохранения, миграции, сжатие
+  save/      схема сохранения, миграции, хранилище, автосохранение
   i18n/      тексты ru/en, только ключи в коде
   platform/  Яндекс Games SDK и заглушка
   scenes/    сцены Phaser
@@ -81,6 +82,14 @@ public/assets/  готовые ассеты (имена латиницей, бе
 - `src/ui/screen.ts` — холст в режиме `Scale.NONE`: пиксели = CSS × плотность, `zoom = 1 / плотность`. Настройки `resolution` в Phaser 4 нет, резкость достигается так. Сцена подписывается через `onLayout(scene, fn)`: камера получает `zoom = unit`, и сцена рисует в логических единицах. Тексты — с `sharpenTexts()`, иначе мылятся.
 - `src/ui/viewport.ts` — размер окна и `env(safe-area-inset-*)`; `src/ui/input-guard.ts` — запрет прокрутки, выделения, меню и масштаба.
 - В разработке `?layout=1` показывает безопасную зону, область мира и размеры; `?safe=47,0,34,0` подставляет отступы выреза (верх, право, низ, лево).
+
+**Сохранения (S2.5).** Всё в `src/save`, без браузера; браузерная часть — `src/platform/browser-storage.ts` и `lifecycle.ts`.
+- `schema.ts` — GameState ⇄ JSON (`toSaveData` / `fromSaveData`). Чтение проверяет каждое поле: испорченное заменяется значением по умолчанию и попадает в `issues`, остальной прогресс остаётся.
+- `migrations.ts` — шаги `MIGRATIONS[n]`: n → n+1. **Меняете GameState** — поднимите `SAVE_VERSION`, добавьте шаг, обновите схему и добавьте образец новой версии в `tests/fixtures/saves.ts` (старые образцы не трогать).
+- `codec.ts` — конверт `{ game, savedAt, sum, data }` с FNV-1a и строка экспорта `DREVO1.…` (base64url).
+- `store.ts` — записи `drevo-mirov.save` (основная), `.bak` (предыдущая), `.broken` (карантин). Сохранение из новой версии игры не перезаписывается (`blocked`).
+- `autosave.ts` + `session.ts` — раз в 10 с из игрового цикла и сразу при `visibilitychange → hidden`, `pagehide`, `freeze`. Сессия — в `game.registry` (`REG.session`), сцены берут её через `getSession(scene)`; импорт и сброс меняют поля того же объекта состояния.
+- В разработке в консоли есть `drevoSave`: `info()`, `export()`, `import(code)`, `save()`, `reset()`, `raw()`. В релизной сборке его нет.
 
 ## Правила кода
 

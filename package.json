@@ -21,6 +21,7 @@
     "pack:src": "node tools/pack.ts src",
     "pack:yandex": "npm run build && node tools/pack.ts yandex",
     "shots": "vite build --mode development && node tools/shots/shoot.ts",
+    "save-check": "vite build --mode development && node tools/shots/save-check.ts",
     "deps:offline": "node tools/deps/install-offline.ts /files/pod/game/deps ."
   },
   "dependencies": {
