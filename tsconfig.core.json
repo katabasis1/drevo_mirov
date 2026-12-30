@@ -1,0 +1,10 @@
+// Проверка логики без зависимостей: работает без node_modules (например, в Computer без доступа к npm).
+// Сюда входит только код без Phaser, браузера и Node API. Тесты инструментов (tests/tools) сюда не входят.
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": []
+  },
+  "include": ["src/core", "src/content", "src/save", "src/i18n", "src/ui/palette.ts", "src/ui/layout.ts", "src/config.ts", "tests/*.test.ts", "tools/offline-types/*.d.ts", "tools/balance/bot.ts"]
+}

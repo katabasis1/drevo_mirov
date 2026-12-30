@@ -1,0 +1,38 @@
+{
+  "name": "drevo-mirov",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Древо миров — idle-стратегия по мотивам славянских сказок для Яндекс Игр",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite --host",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck:core": "tsc -p tsconfig.core.json --noEmit",
+    "lint": "oxlint src tests tools",
+    "format": "prettier --write .",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "check": "npm run lint && npm run typecheck && npm run test",
+    "check:offline": "tsc -p tsconfig.core.json --noEmit && node --test \"tests/**/*.test.ts\"",
+    "pack:src": "node tools/pack.ts src",
+    "pack:yandex": "npm run build && node tools/pack.ts yandex",
+    "shots": "vite build --mode development && node tools/shots/shoot.ts",
+    "deps:offline": "node tools/deps/install-offline.ts /files/pod/game/deps ."
+  },
+  "dependencies": {
+    "@fontsource/nunito": "^5.2.0",
+    "@fontsource/ruslan-display": "^5.2.0",
+    "phaser": "4.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxlint": "^1.83.0",
+    "prettier": "^3.6.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

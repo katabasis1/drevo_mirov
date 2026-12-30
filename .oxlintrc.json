@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": { "correctness": "error", "suspicious": "warn" },
+  "rules": {
+    "no-console": ["warn", { "allow": ["warn", "error", "info"] }],
+    "no-underscore-dangle": ["warn", { "allow": ["__DEV__"] }],
+    "eqeqeq": "error"
+  },
+  "ignorePatterns": ["dist", "out", "node_modules"]
+}
