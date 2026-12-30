@@ -14,10 +14,14 @@ export const REG = {
   loop: 'loop',
   /** Последний OfflineReport (или null): окно «Пока вас не было» покажет UI на S4.7. */
   offline: 'offline',
+  /** Platform: Яндекс Игры или заглушка (src/platform). */
+  platform: 'platform',
 } as const;
 
 /** События game.events. */
 export const EVT = {
   /** Начислен доход в отсутствие; аргумент — OfflineReport. */
   offline: 'drevo:offline',
+  /** Сцены World и UI созданы: экрана загрузки больше нет (main.ts после кадра зовёт LoadingAPI.ready). */
+  scenesReady: 'drevo:scenes-ready',
 } as const;

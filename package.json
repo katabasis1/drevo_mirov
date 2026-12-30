@@ -11,7 +11,7 @@
     "dev": "vite --host",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview --host",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.app.json --noEmit",
     "typecheck:core": "tsc -p tsconfig.core.json --noEmit",
     "lint": "oxlint src tests tools",
     "format": "prettier --write .",
@@ -22,6 +22,7 @@
     "pack:yandex": "npm run build && node tools/pack.ts yandex",
     "shots": "vite build --mode development && node tools/shots/shoot.ts",
     "save-check": "vite build --mode development && node tools/shots/save-check.ts",
+    "platform-check": "node tools/shots/platform-check.ts",
     "deps:offline": "node tools/deps/install-offline.ts /files/pod/game/deps ."
   },
   "dependencies": {

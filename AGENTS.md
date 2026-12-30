@@ -30,6 +30,7 @@
 | `npm run build` | Сборка в `dist/` |
 | `npm run shots -- <chromium> [папка]` | Сборка для разработки и скриншоты в 8 размерах окна (`tools/shots/shoot.ts`) |
 | `npm run save-check -- <chromium>` | Проверка в браузере: автосохранение, уход со страницы, порча, экспорт, импорт, сброс, экономика в цикле и доход в отсутствие (`tools/shots/save-check.ts`) |
+| `npm run platform-check -- <chromium>` | Проверка связки с Яндексом в браузере на поддельном `/sdk.js`: Game Ready, start/stop, пауза и реклама при запуске, серверное время, язык, запуск без SDK (`tools/shots/platform-check.ts`, сама собирает обе версии в `out/`) |
 | `npm run pack:src` | Архив исходников `out/drevo-mirov-src.zip` |
 | `npm run pack:yandex` | Сборка и архив для загрузки в Яндекс Игры `out/drevo-mirov-yandex.zip` |
 
@@ -92,6 +93,13 @@ public/assets/  готовые ассеты (имена латиницей, бе
 - В разработке в консоли есть `drevoSave`: `info()`, `export()`, `import(code)`, `save()`, `reset()`, `raw()`. В релизной сборке его нет.
 
 **Игровой цикл и доход в отсутствие (S2.6).** `src/core/loop.ts` (`EconomyLoop`) двигает экономику по часам, а не по дельте кадра: разрыв ≤ 5 с — шаги `tickEconomy` по 0,1 с, больше — `applyOffline` из `src/core/offline.ts`. В `main.ts` цикл крутится на `Core.Events.PRE_STEP`, первый `update` при запуске начисляет доход за время, пока игры не было. Отчёт (`OfflineReport`) лежит в `game.registry` (`REG.offline`) и приходит событием `EVT.offline`, если его стоит показать (≥ 60 с). При уходе со страницы `loop.settle(now)` досчитывает только короткий разрыв: большой останется до следующего запуска, чтобы игрок увидел окно. В консоли разработки: `drevoSave.away(минуты)` и `drevoSave.offline()`.
+
+**Платформа (S2.7).** `src/platform`, подробно — `src/platform/README.md`. `main.ts` сначала ждёт `createPlatform()`: в релизной сборке (`__PLATFORM__ = 'yandex'`) грузится `/sdk.js` (относительный путь — так требует Яндекс), при ошибке или через 15 с — заглушка с предупреждением в консоли; в разработке — `MockPlatform`. От платформы — часы (`now()` из `clock.ts` = `ysdk.serverTime()`), язык (`platform.lang`, `ru`/`en`) и паузы. Затем сохранения, Phaser и сцены.
+- `LoadingAPI.ready()` — `platform.markReady()` после первого кадра, когда `UIScene` прислала `EVT.scenesReady`.
+- `GameplayAPI.start/stop` — только через `platform.setStopped(причина, да/нет)`: `GameplayTracker` сам решает, что слать. На `game_api_pause` / `game_api_resume` start и stop шлёт сам Яндекс — не дублировать. Причины: `hidden` (уже подключено), `menu` и `ad` — подключать в S3/S4, когда появятся окна и реклама.
+- Пауза платформы: экономика стоит, звук выключен, сохранение пишется сразу (`flush('pause')`); после Game Ready ещё и `game.pause()`. Реклама при запуске загрузку не задерживает.
+- Платформа в `game.registry` (`REG.platform`). В разработке: `?lang=en`, `?ad=3000` (реклама при запуске), `?platform=yandex` (нужен свой `/sdk.js`); в консоли `drevoPlatform.status() / pause() / resume() / calls()`.
+- **Код игры — только ES2020** (как `build.target`): `tsconfig.app.json` проверяет `src` с `lib: ES2020`. `toSorted`, `findLast`, `at`, `Object.hasOwn` и т. п. на старых телефонах падают — Chromium 92 в Computer упал на `toSorted`. В тестах и `tools` (Node 24) можно всё.
 
 ## Правила кода
 

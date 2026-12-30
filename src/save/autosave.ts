@@ -2,7 +2,7 @@
  * Когда сохраняться. Без таймеров и браузера: время берётся из now(), а вызывает update()
  * игровой цикл (каждый кадр) и flush() — обработчики сворачивания и закрытия вкладки.
  */
-export type SaveReason = 'interval' | 'hidden' | 'pagehide' | 'manual' | 'import' | 'reset';
+export type SaveReason = 'interval' | 'hidden' | 'pagehide' | 'pause' | 'manual' | 'import' | 'reset';
 
 export interface AutoSaveOptions {
   /** Период автосохранения, мс. По плану — 10 с. */

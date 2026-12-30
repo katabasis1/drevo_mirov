@@ -6,5 +6,5 @@
     "lib": ["ES2023"],
     "types": []
   },
-  "include": ["src/core", "src/content", "src/save", "src/i18n", "src/ui/palette.ts", "src/ui/layout.ts", "src/config.ts", "tests/*.test.ts", "tests/fixtures/*.ts", "tools/offline-types/*.d.ts", "tools/balance/bot.ts"]
+  "include": ["src/core", "src/content", "src/save", "src/i18n", "src/ui/palette.ts", "src/ui/layout.ts", "src/config.ts", "src/platform/types.ts", "src/platform/lang.ts", "src/platform/gameplay.ts", "src/platform/clock.ts", "src/platform/mock.ts", "tests/*.test.ts", "tests/fixtures/*.ts", "tools/offline-types/*.d.ts", "tools/balance/bot.ts"]
 }

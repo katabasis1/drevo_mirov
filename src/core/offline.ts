@@ -115,7 +115,7 @@ export function computeOffline(state: GameState, now: number): OfflineReport {
     capped: awayMs > creditedMs,
     gains,
     cropsRipened,
-    charmsEnded: charmsEnded.sort(),
+    charmsEnded: [...charmsEnded].sort(),
     clock,
     worthShowing:
       awaySeconds >= OFFLINE_SHOW_SECONDS && (Object.keys(gains).length > 0 || cropsRipened > 0 || charmsEnded.length > 0),

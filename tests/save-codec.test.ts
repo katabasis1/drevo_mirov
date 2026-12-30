@@ -15,6 +15,7 @@ import {
 import { SaveError } from '../src/save/errors.ts';
 import { toSaveData } from '../src/save/schema.ts';
 
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 const code = (c: string) => (e: unknown) => e instanceof SaveError && e.code === c;
 
 function sample() {
@@ -84,7 +85,6 @@ test('UTF-8 и base64url совпадают с эталоном Node', () => {
     ['🌳 и ёж', 'f09f8cb320d0b820d191d0b6', '8J-MsyDQuCDRkdC2'],
     ['\u0000\u07ff\uffff', '00dfbfefbfbf', 'AN-_77-_'],
   ];
-  const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
   for (const [str, h, b64] of vectors) {
     const bytes = utf8Encode(str);
     assert.equal(hex(bytes), h, str);

@@ -4,7 +4,7 @@ import { FONT_UI } from '../ui/fonts.ts';
 import type { Layout, Rect } from '../ui/layout.ts';
 import { color, css, type PaletteToken } from '../ui/palette.ts';
 import { onLayout, sharpenTexts } from '../ui/screen.ts';
-import { SCENE } from './keys.ts';
+import { EVT, SCENE } from './keys.ts';
 
 /** Ресурсы на верхней плашке (как в макете главного экрана). */
 const TOP_RES: readonly PaletteToken[] = ['zhiva-500', 'parch-100', 'bark-300', 'verm-300'];
@@ -38,6 +38,8 @@ export class UIScene extends Scene {
       });
     }
     onLayout(this, (l) => this.relayout(l));
+    // UI запускается после World (PreloadScene.create), так что к этому моменту готовы обе сцены.
+    this.game.events.emit(EVT.scenesReady);
   }
 
   private relayout(l: Layout): void {

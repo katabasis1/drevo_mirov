@@ -1,7 +1,9 @@
 import { AUTO, Core, Game, Scale } from 'phaser';
+import { installPlatformConsole } from './debug/platform-console.ts';
 import { installSaveConsole } from './debug/save-console.ts';
 import { openBrowserStorage } from './platform/browser-storage.ts';
 import { now } from './platform/clock.ts';
+import { createPlatform } from './platform/index.ts';
 import { EconomyLoop } from './core/loop.ts';
 import type { OfflineReport } from './core/offline.ts';
 import { onPageHide } from './platform/lifecycle.ts';
@@ -17,75 +19,123 @@ import { css } from './ui/palette.ts';
 import { applyLayout } from './ui/screen.ts';
 import { readViewport, watchViewport } from './ui/viewport.ts';
 
-const parent = document.getElementById('game');
-if (!parent) throw new Error('В index.html нет элемента #game');
+async function start(): Promise<void> {
+  const parent = document.getElementById('game');
+  if (!parent) throw new Error('В index.html нет элемента #game');
 
-installInputGuard();
+  installInputGuard();
 
-// Сохранения поднимаем до игры: сцены сразу получают загруженное состояние.
-const opened = openBrowserStorage();
-const session = new SaveSession(opened.storage, now, {
-  onSave: (reason, r) => {
-    if (__DEV__ && !r.ok) console.warn(`Сохранение (${reason}) не записано: ${r.reason} — ${r.message}`);
-  },
-});
-if (__DEV__) {
-  const l = session.loaded;
-  if (l.errors.length > 0 || l.issues.length > 0) console.warn('Сохранение прочитано с замечаниями', l.errors, l.issues);
-  if (!opened.persistent) console.warn('localStorage недоступен: прогресс хранится только до закрытия вкладки');
+  // Платформа — первой: от неё часы (серверное время Яндекса) и язык. Сохранения и доход
+  // в отсутствие считаются уже по её часам.
+  const platform = await createPlatform();
+  if (__DEV__) installPlatformConsole(platform);
+
+  const opened = openBrowserStorage();
+  const session = new SaveSession(opened.storage, now, {
+    onSave: (reason, r) => {
+      if (__DEV__ && !r.ok) console.warn(`Сохранение (${reason}) не записано: ${r.reason} — ${r.message}`);
+    },
+  });
+  if (__DEV__) {
+    const l = session.loaded;
+    if (l.errors.length > 0 || l.issues.length > 0) console.warn('Сохранение прочитано с замечаниями', l.errors, l.issues);
+    if (!opened.persistent) console.warn('localStorage недоступен: прогресс хранится только до закрытия вкладки');
+  }
+  // Экономика идёт по часам: первый update сразу начисляет доход за время, пока игры не было.
+  const loop = new EconomyLoop(session.state);
+  const startup = loop.update(now()).offline;
+  // Перед записью при уходе досчитываем до «сейчас», чтобы lastTickAt в сохранении был точным.
+  onPageHide((reason) => {
+    loop.settle(now());
+    session.flush(reason);
+  });
+
+  const first = computeLayout(readViewport(parent));
+
+  // Scale.NONE + zoom = 1 / плотность: холст в пикселях устройства, на странице — в CSS-пикселях.
+  // Раскладку и размер холста ведёт src/ui/screen.ts, а не ScaleManager.
+  const game = new Game({
+    type: AUTO,
+    parent,
+    width: first.pxWidth,
+    height: first.pxHeight,
+    backgroundColor: css('ink-900'),
+    scale: {
+      mode: Scale.NONE,
+      zoom: 1 / first.dpr,
+    },
+    render: {
+      antialias: true,
+      powerPreference: 'high-performance',
+    },
+    callbacks: {
+      postBoot: (g) => applyLayout(g, first),
+    },
+    scene: [BootScene, PreloadScene, WorldScene, UIScene],
+  });
+
+  game.registry.set(REG.platform, platform);
+  game.registry.set(REG.session, session);
+  game.registry.set(REG.loop, loop);
+  game.registry.set(REG.offline, null);
+  const reportOffline = (rep: OfflineReport | null): void => {
+    if (!rep) return;
+    if (__DEV__ && (rep.creditedSeconds > 0 || rep.clock !== 'ok')) console.info('Доход в отсутствие', rep);
+    if (!rep.worthShowing) return;
+    game.registry.set(REG.offline, rep);
+    game.events.emit(EVT.offline, rep);
+  };
+  reportOffline(startup);
+
+  // Пауза от платформы: реклама (в том числе при запуске), окно покупки, смена вкладки.
+  // Экономика и звук стоят сразу; Phaser целиком останавливаем только после готовности,
+  // чтобы реклама при запуске не задерживала загрузку и Game Ready.
+  let paused = platform.status().gameplay.platformPaused;
+  let scenesReady = false;
+  const applyPause = (): void => {
+    if (game.sound) game.sound.mute = paused;
+    if (paused && scenesReady) game.pause();
+    else game.resume();
+  };
+  platform.onPause((p) => {
+    paused = p;
+    if (p) {
+      loop.settle(now());
+      session.flush('pause');
+    }
+    applyPause();
+  });
+
+  // Экономика — до сцен (PRE_STEP), автосохранение раз в 10 с — после (POST_STEP).
+  // Свёрнутая вкладка цикл останавливает: при возвращении первый update начислит доход в отсутствие.
+  game.events.on(Core.Events.PRE_STEP, () => {
+    if (!paused) reportOffline(loop.update(now()).offline);
+  });
+  game.events.on(Core.Events.POST_STEP, () => session.update());
+
+  // Game Ready — после первого кадра с готовыми сценами: экрана загрузки уже не видно.
+  game.events.once(EVT.scenesReady, () => {
+    game.events.once(Core.Events.POST_RENDER, () => {
+      scenesReady = true;
+      platform.markReady();
+      if (paused) applyPause();
+    });
+  });
+
+  // Разметка геймплея: свёрнутая вкладка — stop, вернулись — start (пауза платформы — отдельно).
+  const syncHidden = (): void => platform.setStopped('hidden', document.visibilityState === 'hidden');
+  document.addEventListener('visibilitychange', syncHidden);
+  syncHidden();
+
+  watchViewport(() => applyLayout(game, computeLayout(readViewport(parent))));
+
+  if (__DEV__) {
+    (window as unknown as { drevoGame: Game }).drevoGame = game;
+    installSaveConsole(session, opened.persistent, () => game.registry.get(REG.offline) as OfflineReport | null);
+  }
 }
-// Экономика идёт по часам: первый update сразу начисляет доход за время, пока игры не было.
-const loop = new EconomyLoop(session.state);
-const startup = loop.update(now()).offline;
-// Перед записью при уходе досчитываем до «сейчас», чтобы lastTickAt в сохранении был точным.
-onPageHide((reason) => {
-  loop.settle(now());
-  session.flush(reason);
+
+start().catch((e: unknown) => {
+  // Без игры показывать нечего: пусть ошибка будет видна в консоли и в debug-панели Яндекса.
+  console.error('Игра не запустилась', e);
 });
-
-const first = computeLayout(readViewport(parent));
-
-// Scale.NONE + zoom = 1 / плотность: холст в пикселях устройства, на странице — в CSS-пикселях.
-// Раскладку и размер холста ведёт src/ui/screen.ts, а не ScaleManager.
-const game = new Game({
-  type: AUTO,
-  parent,
-  width: first.pxWidth,
-  height: first.pxHeight,
-  backgroundColor: css('ink-900'),
-  scale: {
-    mode: Scale.NONE,
-    zoom: 1 / first.dpr,
-  },
-  render: {
-    antialias: true,
-    powerPreference: 'high-performance',
-  },
-  callbacks: {
-    postBoot: (g) => applyLayout(g, first),
-  },
-  scene: [BootScene, PreloadScene, WorldScene, UIScene],
-});
-
-game.registry.set(REG.session, session);
-game.registry.set(REG.loop, loop);
-game.registry.set(REG.offline, null);
-const reportOffline = (rep: OfflineReport | null): void => {
-  if (!rep) return;
-  if (__DEV__ && (rep.creditedSeconds > 0 || rep.clock !== 'ok')) console.info('Доход в отсутствие', rep);
-  if (!rep.worthShowing) return;
-  game.registry.set(REG.offline, rep);
-  game.events.emit(EVT.offline, rep);
-};
-reportOffline(startup);
-// Экономика — до сцен (PRE_STEP), автосохранение раз в 10 с — после (POST_STEP).
-// Свёрнутая вкладка цикл останавливает: при возвращении первый update начислит доход в отсутствие.
-game.events.on(Core.Events.PRE_STEP, () => reportOffline(loop.update(now()).offline));
-game.events.on(Core.Events.POST_STEP, () => session.update());
-
-watchViewport(() => applyLayout(game, computeLayout(readViewport(parent))));
-
-if (__DEV__) {
-  (window as unknown as { drevoGame: Game }).drevoGame = game;
-  installSaveConsole(session, opened.persistent, () => game.registry.get(REG.offline) as OfflineReport | null);
-}

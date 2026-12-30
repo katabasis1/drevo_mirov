@@ -3,8 +3,18 @@
   "categories": { "correctness": "error", "suspicious": "warn" },
   "rules": {
     "no-console": ["warn", { "allow": ["warn", "error", "info"] }],
-    "no-underscore-dangle": ["warn", { "allow": ["__DEV__"] }],
+    "no-underscore-dangle": ["warn", { "allow": ["__DEV__", "__PLATFORM__"] }],
     "eqeqeq": "error"
   },
+  "overrides": [
+    {
+      "files": ["src/**/*.ts"],
+      "rules": { "unicorn/no-array-sort": "off" }
+    },
+    {
+      "files": ["tools/shots/*.ts", "tools/shots/*.js"],
+      "rules": { "no-underscore-dangle": "off" }
+    }
+  ],
   "ignorePatterns": ["dist", "out", "node_modules"]
 }

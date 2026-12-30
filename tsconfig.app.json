@@ -1,0 +1,9 @@
+{
+  "//": "Код игры в браузере: только API ES2020 (как build.target в vite.config.ts). Тесты и tools идут в Node 24 и проверяются tsconfig.json с ES2023. Иначе, например, toSorted (Chrome 110+) пройдёт проверку, а на старых телефонах игра упадёт.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"]
+  },
+  "include": ["src"]
+}

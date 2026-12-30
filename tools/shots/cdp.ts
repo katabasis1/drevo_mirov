@@ -1,6 +1,7 @@
 /**
  * Общее для проверок в браузере без окна: свой статический сервер для dist/, запуск Chromium
- * и минимальный клиент DevTools Protocol. Используют shoot.ts (скриншоты) и save-check.ts (сохранения).
+ * и минимальный клиент DevTools Protocol. Используют shoot.ts (скриншоты), save-check.ts (сохранения)
+ * и platform-check.ts (платформа).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -18,9 +19,27 @@ const MIME: Record<string, string> = {
   '.map': 'application/json',
 };
 
-export function serve(root: string): Promise<{ port: number; close: () => void }> {
+export interface ServeOptions {
+  /** Дополнительные файлы по адресу, например { '/sdk.js': 'tools/shots/fake-yandex-sdk.js' }. */
+  extra?: Record<string, string>;
+  /** Эти адреса отвечают 404 (проверка, что игра живёт без SDK). */
+  missing?: string[];
+}
+
+export function serve(root: string, opts: ServeOptions = {}): Promise<{ port: number; close: () => void }> {
   const server = createServer((req, res) => {
     const path = decodeURIComponent((req.url ?? '/').split('?')[0] ?? '/');
+    if (opts.missing?.includes(path)) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('нет');
+      return;
+    }
+    const extra = opts.extra?.[path];
+    if (extra) {
+      res.writeHead(200, { 'content-type': MIME[extname(extra)] ?? 'application/octet-stream' });
+      res.end(readFileSync(extra));
+      return;
+    }
     let file = join(root, path === '/' ? 'index.html' : path);
     if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = join(root, 'index.html');
     res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });

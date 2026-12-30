@@ -21,6 +21,8 @@ export default defineConfig(({ mode }) => ({
   },
   define: {
     __DEV__: JSON.stringify(mode !== 'production'),
+    // Сборка для Яндекса грузит /sdk.js; в разработке — заглушка (src/platform/index.ts).
+    __PLATFORM__: JSON.stringify(mode === 'production' ? 'yandex' : 'mock'),
   },
   server: { port: 5173 },
 }));
