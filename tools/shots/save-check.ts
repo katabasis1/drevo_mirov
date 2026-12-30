@@ -1,6 +1,8 @@
 /**
  * Проверка сохранений в настоящем браузере (S2.5): автосохранение по периоду, запись при уходе
  * со страницы, восстановление из запасной копии, экспорт, импорт, сброс.
+ * И дохода в отсутствие (S2.6): экономика идёт в цикле, «отсутствие» начисляется с пределом,
+ * в том числе после перезагрузки страницы.
  *
  *   npx vite build --mode development && node tools/shots/save-check.ts <chromium>
  *
@@ -106,6 +108,33 @@ async function main(): Promise<void> {
     await evaluate(cdp, `window.drevoSave.reset()`);
     await reload(cdp, url);
     check('сброс — чистое состояние', (await taps(cdp)) === undefined && (await info(cdp)).source === 'main');
+
+    // 5. Экономика и доход в отсутствие (S2.6).
+    await evaluate(cdp, `${SESSION}.state.levels.svetlyachok = 10`);
+    const z0 = await evaluate<number>(cdp, `Number(window.drevoSave.raw().resources.zhiva ?? 0)`);
+    await sleep(2_000);
+    const z1 = await evaluate<number>(cdp, `Number(window.drevoSave.raw().resources.zhiva ?? 0)`);
+    check('экономика идёт в игровом цикле', z1 > z0, `+${(z1 - z0).toFixed(2)} за 2 с`);
+    await evaluate(cdp, `window.drevoSave.away(30)`);
+    await sleep(500);
+    const rep = await evaluate<{ creditedSeconds: number; worthShowing: boolean; gains: Record<string, unknown> } | null>(
+      cdp,
+      `window.drevoSave.offline()`,
+    );
+    check(
+      'отсутствие 30 мин начислено и попало в окно',
+      rep !== null && Math.abs(rep.creditedSeconds - 1800) < 1 && rep.worthShowing && 'zhiva' in rep.gains,
+      rep ? `${rep.creditedSeconds.toFixed(1)} с` : 'нет отчёта',
+    );
+    // Останавливаем цикл, чтобы «отсутствие» не начислилось в этой же странице, и записываем.
+    await evaluate(cdp, `window.drevoGame.loop.sleep(); window.drevoSave.away(5 * 60); window.drevoSave.save()`);
+    await reload(cdp, url);
+    const rep2 = await evaluate<{ creditedSeconds: number; capped: boolean; capHours: number } | null>(cdp, `window.drevoSave.offline()`);
+    check(
+      'после перезагрузки: 5 ч отсутствия урезаны до предела',
+      rep2 !== null && rep2.capped && Math.abs(rep2.creditedSeconds - rep2.capHours * 3600) < 1,
+      rep2 ? `предел ${rep2.capHours} ч` : 'нет отчёта',
+    );
 
     const errors = cdp.logs.filter((l) => !l.startsWith('warning: Сохранение прочитано с замечаниями'));
     check('в консоли нет ошибок (кроме ожидаемого предупреждения о порче)', errors.length === 0, errors.join(' | '));

@@ -8,7 +8,11 @@
  *   drevoSave.save()          — записать сейчас
  *   drevoSave.reset()         — начать заново
  *   drevoSave.raw()           — сохранение как JSON-объект
+ *   drevoSave.away(минуты)    — «отмотать» время назад, как будто игры не было (доход в отсутствие
+ *                               начислится в следующем кадре)
+ *   drevoSave.offline()       — последний отчёт о доходе в отсутствие
  */
+import { CLOCK_MAX_STAT, type OfflineReport } from '../core/offline.ts';
 import { toSaveData } from '../save/schema.ts';
 import type { SaveSession } from '../save/session.ts';
 
@@ -19,9 +23,15 @@ export interface SaveConsole {
   save(): boolean;
   reset(): void;
   raw(): unknown;
+  away(minutes: number): void;
+  offline(): OfflineReport | null;
 }
 
-export function installSaveConsole(session: SaveSession, persistent: boolean): SaveConsole {
+export function installSaveConsole(
+  session: SaveSession,
+  persistent: boolean,
+  lastOffline: () => OfflineReport | null,
+): SaveConsole {
   const api: SaveConsole = {
     info: () => ({
       source: session.loaded.source,
@@ -43,6 +53,14 @@ export function installSaveConsole(session: SaveSession, persistent: boolean): S
     save: () => session.flush('manual'),
     reset: () => session.reset(),
     raw: () => toSaveData(session.state),
+    away: (minutes) => {
+      const ms = Math.max(0, minutes) * 60_000;
+      const s = session.state;
+      s.lastTickAt -= ms;
+      s.createdAt = Math.min(s.createdAt, s.lastTickAt);
+      if (s.stats[CLOCK_MAX_STAT] !== undefined) s.stats[CLOCK_MAX_STAT] -= ms;
+    },
+    offline: lastOffline,
   };
   (window as unknown as { drevoSave: SaveConsole }).drevoSave = api;
   return api;

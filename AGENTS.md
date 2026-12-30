@@ -29,7 +29,7 @@
 | `npm run check:offline` | Типы ядра и тесты без node_modules |
 | `npm run build` | Сборка в `dist/` |
 | `npm run shots -- <chromium> [папка]` | Сборка для разработки и скриншоты в 8 размерах окна (`tools/shots/shoot.ts`) |
-| `npm run save-check -- <chromium>` | Проверка сохранений в браузере: автосохранение, уход со страницы, порча, экспорт, импорт, сброс (`tools/shots/save-check.ts`) |
+| `npm run save-check -- <chromium>` | Проверка в браузере: автосохранение, уход со страницы, порча, экспорт, импорт, сброс, экономика в цикле и доход в отсутствие (`tools/shots/save-check.ts`) |
 | `npm run pack:src` | Архив исходников `out/drevo-mirov-src.zip` |
 | `npm run pack:yandex` | Сборка и архив для загрузки в Яндекс Игры `out/drevo-mirov-yandex.zip` |
 
@@ -90,6 +90,8 @@ public/assets/  готовые ассеты (имена латиницей, бе
 - `store.ts` — записи `drevo-mirov.save` (основная), `.bak` (предыдущая), `.broken` (карантин). Сохранение из новой версии игры не перезаписывается (`blocked`).
 - `autosave.ts` + `session.ts` — раз в 10 с из игрового цикла и сразу при `visibilitychange → hidden`, `pagehide`, `freeze`. Сессия — в `game.registry` (`REG.session`), сцены берут её через `getSession(scene)`; импорт и сброс меняют поля того же объекта состояния.
 - В разработке в консоли есть `drevoSave`: `info()`, `export()`, `import(code)`, `save()`, `reset()`, `raw()`. В релизной сборке его нет.
+
+**Игровой цикл и доход в отсутствие (S2.6).** `src/core/loop.ts` (`EconomyLoop`) двигает экономику по часам, а не по дельте кадра: разрыв ≤ 5 с — шаги `tickEconomy` по 0,1 с, больше — `applyOffline` из `src/core/offline.ts`. В `main.ts` цикл крутится на `Core.Events.PRE_STEP`, первый `update` при запуске начисляет доход за время, пока игры не было. Отчёт (`OfflineReport`) лежит в `game.registry` (`REG.offline`) и приходит событием `EVT.offline`, если его стоит показать (≥ 60 с). При уходе со страницы `loop.settle(now)` досчитывает только короткий разрыв: большой останется до следующего запуска, чтобы игрок увидел окно. В консоли разработки: `drevoSave.away(минуты)` и `drevoSave.offline()`.
 
 ## Правила кода
 
