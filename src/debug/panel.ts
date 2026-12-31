@@ -36,6 +36,8 @@ export interface DebugDeps {
   saveConsole: SaveConsole;
   platformConsole: PlatformConsole;
   now: () => number;
+  /** Открыть/закрыть витрину интерфейса (S3.1). */
+  kit?: (want?: boolean) => boolean;
 }
 
 export interface DebugConsole {
@@ -43,6 +45,8 @@ export interface DebugConsole {
   grant(res: string, amount: number | string): string;
   tier(): number;
   panel(show?: boolean): boolean;
+  /** Витрина набора интерфейса: открыть, закрыть или переключить. */
+  kit(show?: boolean): boolean;
   info(): Record<string, unknown>;
 }
 
@@ -143,6 +147,7 @@ export function installDebug(d: DebugDeps, show: boolean): DebugConsole {
       else if (!want && root) unmount();
       return root !== null;
     },
+    kit: (want) => d.kit?.(want) ?? false,
     info: () => ({
       fps: Math.round(meter.read()?.fps ?? 0),
       frameMs: Number((meter.read()?.avgMs ?? 0).toFixed(1)),
@@ -234,6 +239,8 @@ export function installDebug(d: DebugDeps, show: boolean): DebugConsole {
       el('div', { class: 'sec' }, 'Ресурсы'),
       ...resRows.map((x) => x.row),
       el('div', { class: 'row' }, tierInfo, button('Ярус +1', () => api.tier())),
+      el('div', { class: 'sec' }, 'Интерфейс'),
+      el('div', { class: 'row' }, button('Витрина', () => say(api.kit() ? 'Витрина открыта: «Выйти» — назад к игре' : 'Витрина закрыта'))),
       el('div', { class: 'sec' }, 'Сохранение'),
       el(
         'div',
