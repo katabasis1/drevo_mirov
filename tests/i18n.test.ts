@@ -5,15 +5,15 @@ import { EN } from '../src/i18n/en.ts';
 import { RU } from '../src/i18n/ru.ts';
 import { LANGS } from '../src/platform/lang.ts';
 
-const vars = (s: string): string[] => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
+const vars = (s: string): string[] => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).toSorted();
 
 test('у каждого языка из LANGS есть таблица', () => {
   for (const l of LANGS) assert.ok(TABLES[l], l);
 });
 
 test('ru и en: одни и те же ключи', () => {
-  const ru = Object.keys(RU).sort();
-  const en = Object.keys(EN).sort();
+  const ru = Object.keys(RU).toSorted();
+  const en = Object.keys(EN).toSorted();
   assert.deepEqual(
     ru.filter((k) => !(k in EN)),
     [],

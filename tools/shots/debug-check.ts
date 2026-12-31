@@ -94,7 +94,8 @@ async function main(): Promise<void> {
       const tab = await open(DEV, '?debug=1', 390, 844);
       const cdp = tab.cdp;
       const up = await until(cdp, `document.querySelector('#drevo-debug') && window.drevoGame && window.drevoGame.loop.actualFps > 1`, 20_000);
-      await sleep(1_000);
+      // Счётчику нужно несколько кадров, а кадр в Computer бывает и 500 мс: ждём саму строку, а не 1 с.
+      await until(cdp, `/^FPS [1-9]/.test(document.querySelector('#drevo-debug .fps').textContent)`, 10_000);
       const head = await evaluate<string>(cdp, `document.querySelector('#drevo-debug .fps').textContent`);
       check('?debug=1: панель открыта, FPS считается', up && /^FPS [1-9]\d* · \d+\/\d+ мс · ×1$/.test(head), head);
 

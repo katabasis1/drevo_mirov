@@ -43,8 +43,9 @@
 
 1. Установка: `node tools/deps/install-offline.ts /files/pod/game/deps .` — распаковывает каждый `*.tgz` в `node_modules/<имя>` и делает ссылки в `node_modules/.bin`. Скрипты postinstall не запускаются, поэтому нативные части ставятся отдельными архивами.
 2. TypeScript 7 и oxlint в Computer есть глобально: `tsc -p tsconfig.json --noEmit`, `oxlint src tests tools`.
-3. Сборка: `npx vite build` (или `--mode development`, чтобы работал режим `?layout=1`).
-4. Новый пакет: скачать `https://registry.npmjs.org/<имя>/-/<имя>-<версия>.tgz` в `game/deps/`. Зависимости смотреть в `package.json` внутри архива.
+3. Сборка: `node_modules/.bin/vite build` (или `--mode development`, чтобы работал режим `?layout=1`). Через `npx` не звать: он идёт в закрытый реестр.
+4. Новый пакет: скачать `https://registry.npmjs.org/<имя>/-/<имя>-<версия>.tgz` в `game/deps/`. Зависимости смотреть в `package.json` внутри архива. Параметр `content_type` у `files__upload_from_url` не задавать: на `application/gzip` инструмент отвечает отказом.
+5. Код из GitHub (сам GitHub из Computer закрыт): тем же инструментом скачать архив ветки `https://codeload.github.com/katabasis1/drevo_mirov/zip/refs/heads/main` и распаковать. Ради истории коммитов — страница `/commits/main` через веб-браузер агента.
 
 **Браузер для скриншотов.** `game/deps/browser/chrome-aws-lambda-10.1.0.tgz` содержит Chromium 92 с SwiftShader (WebGL 2 без видеокарты):
 

@@ -127,9 +127,9 @@ async function start(): Promise<void> {
   // Свёрнутая вкладка цикл останавливает: при возвращении первый update начислит доход в отсутствие.
   game.events.on(Core.Events.PRE_STEP, () => {
     if (paused) return;
-    const t = now();
-    warp?.advance(session.state, t, (at) => reportOffline(loop.update(at).offline));
-    reportOffline(loop.update(t).offline);
+    const at = now();
+    warp?.advance(session.state, at, (step) => reportOffline(loop.update(step).offline));
+    reportOffline(loop.update(at).offline);
   });
   game.events.on(Core.Events.POST_STEP, () => session.update());
 
