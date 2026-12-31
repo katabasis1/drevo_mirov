@@ -3,12 +3,19 @@ import { t } from '../i18n/index.ts';
 import { FONT_TITLE, FONT_UI } from '../ui/fonts.ts';
 import { color, css } from '../ui/palette.ts';
 import { onLayout, sharpenTexts } from '../ui/screen.ts';
+import { ART } from '../art/manifest.ts';
+import { markArt } from '../ui/kit/textures.ts';
 import { SCENE } from './keys.ts';
 
 const BAR_W = 420;
 const BAR_H = 22;
 
-/** Экран загрузки: название и полоса прогресса по арт-библии (раздел 8). Ассеты появятся с S1.4. */
+/**
+ * Экран загрузки: название и полоса прогресса по арт-библии (раздел 8).
+ * Грузит рисованные ассеты из src/art/manifest.ts (их режет tools/assets/build_art.py).
+ * Ключи интерфейса совпадают с ключами текстур, нарисованных кодом (src/ui/kit/textures.ts):
+ * загрузилась картинка — компоненты берут её, не загрузилась — код рисует замену.
+ */
 export class PreloadScene extends Scene {
   private bar!: GameObjects.Graphics;
   private title!: GameObjects.Text;
@@ -45,6 +52,9 @@ export class PreloadScene extends Scene {
       sharpenTexts([this.title, this.hint], l);
       this.drawBar();
     });
+    for (const [key, url] of [...Object.entries(ART.ui), ...Object.entries(ART.world)]) this.load.image(key, url);
+    this.load.on('filecomplete', (key: string) => markArt(key));
+    this.load.on('loaderror', (file: { key: string }) => console.warn(`Ассет не загрузился: ${file.key}`));
     this.load.on('progress', (p: number) => {
       this.progress = p;
       this.drawBar();

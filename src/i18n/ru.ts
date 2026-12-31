@@ -14,6 +14,14 @@ export const RU: Readonly<Record<string, string>> = {
   'ui.tab.settings': 'Настройки',
   'ui.panel.upgrades': 'Улучшения',
   'ui.panel.helpers': 'Помощники',
+  'ui.level': 'ур. {n}',
+  'ui.buy.x1': '×1',
+  'ui.buy.x10': '×10',
+  'ui.buy.max': 'МАКС',
+  'ui.buy.bought': 'Куплено',
+  'ui.nomoney': 'Не хватает: {res}',
+  'ui.soon': 'Этот раздел скоро откроется',
+  'ui.rate': '{v}/с',
 
   // Ресурсы
   'res.zhiva.name': 'Жива',

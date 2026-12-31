@@ -11,12 +11,12 @@ import type { Rect } from '../layout.ts';
 import { MOTION, TYPE } from '../theme.ts';
 import type { PaletteToken } from '../palette.ts';
 import { DEPTH, UiContext } from './context.ts';
-import { ICON_SIZE, SLICE, TEX, TEX_SCALE, iconTex, type IconName } from './textures.ts';
+import { ICON_SIZE, SLICE, TEX, TEX_SCALE, iconTex, tilesEdges, type IconName } from './textures.ts';
 
 function nine(scene: Scene, key: string, slice: readonly number[], w: number, h: number): GameObjects.NineSlice {
   const [l, r, t, b] = slice;
   // Кромка с орнаментом повторяется (tileX/tileY), а не растягивается.
-  const tile = key === TEX.panel;
+  const tile = tilesEdges(key);
   const ns = scene.add.nineslice(0, 0, key, undefined, w * TEX_SCALE, h * TEX_SCALE, l, r, t, b, tile, tile);
   return ns.setScale(1 / TEX_SCALE);
 }

@@ -9,6 +9,7 @@
 import type { Scene } from 'phaser';
 import { BUTTON, type ButtonVariant } from '../theme.ts';
 import { css, type PaletteToken } from '../palette.ts';
+import { ART } from '../../art/manifest.ts';
 
 /** Пикселей текстуры на логическую единицу. */
 export const TEX_SCALE = 2;
@@ -39,8 +40,16 @@ export function iconTex(name: IconName): string {
 /** Сторона иконки в логических единицах. */
 export const ICON_SIZE = 64;
 
-/** Нарезка nine-slice в пикселях текстуры: [left, right, top, bottom]. */
-export const SLICE = {
+type Slice = readonly [number, number, number, number];
+type SliceKey = 'panel' | 'card' | 'button' | 'bar' | 'ribbon' | 'pill' | 'focus';
+
+/**
+ * Нарезка nine-slice в пикселях текстуры: [left, right, top, bottom].
+ * Значения по умолчанию — для текстур, нарисованных кодом. Если рисованный ассет загрузился
+ * (PreloadScene → markArt), ensureUiTextures подставляет нарезку из src/art/manifest.ts:
+ * компоненты читают SLICE при создании, а создаются они после ensureUiTextures.
+ */
+export const SLICE: Record<SliceKey, Slice> = {
   panel: [56, 56, 56, 56],
   card: [36, 36, 36, 36],
   button: [52, 52, 52, 52],
@@ -48,7 +57,30 @@ export const SLICE = {
   ribbon: [8, 8, 0, 0],
   pill: [40, 40, 40, 40],
   focus: [40, 40, 40, 40],
-} as const;
+};
+
+/** Ключи текстур, загруженных из рисованных ассетов (а не нарисованных кодом). */
+const ART_KEYS = new Set<string>();
+
+/** Отметить, что текстура key — рисованный ассет (зовёт PreloadScene после загрузки). */
+export function markArt(key: string): void {
+  ART_KEYS.add(key);
+}
+
+/** Текстура key — рисованный ассет. */
+export function isArt(key: string): boolean {
+  return ART_KEYS.has(key);
+}
+
+/** Рёбра кромки повторяются (а не тянутся) только у панели, нарисованной кодом: у рисованной кромка ровная. */
+export function tilesEdges(key: string): boolean {
+  return key === TEX.panel && !isArt(key);
+}
+
+/** Доля медальона активной вкладки, которую занимает круг (у рисованного — из манифеста). */
+export function activeRingShare(): number {
+  return isArt(TEX.medalActive) ? ART.geom.activeRing : 0.78;
+}
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -404,6 +436,14 @@ function drawIcon(c: Ctx, s: number, name: IconName): void {
 
 /** Создать все текстуры интерфейса (один раз на игру; повторный вызов ничего не делает). */
 export function ensureUiTextures(scene: Scene): void {
+  const art = (key: string, k: SliceKey, slice: readonly number[]): void => {
+    if (isArt(key) && scene.textures.exists(key)) SLICE[k] = [slice[0]!, slice[1]!, slice[2]!, slice[3]!];
+  };
+  art(TEX.panel, 'panel', ART.slice.panel);
+  art(TEX.card, 'card', ART.slice.card);
+  art(buttonTex('buy'), 'button', ART.slice.button);
+  art(TEX.barTrack, 'bar', ART.slice.bar);
+  art(TEX.ribbon, 'ribbon', ART.slice.ribbon);
   canvas(scene, TEX.panel, 144, 144, drawPanel);
   canvas(scene, TEX.card, 96, 96, (c, w, h) => drawCard(c, w, h, false));
   canvas(scene, TEX.cardHi, 96, 96, (c, w, h) => drawCard(c, w, h, true));

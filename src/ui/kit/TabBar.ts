@@ -15,7 +15,7 @@ import { GestureTracker } from '../model/gesture.ts';
 import { MOTION, TOUCH_MIN, TYPE } from '../theme.ts';
 import { worldPoint } from './Button.ts';
 import { UiContext } from './context.ts';
-import { ICON_SIZE, SLICE, TEX, TEX_SCALE, iconTex, type IconName } from './textures.ts';
+import { ICON_SIZE, SLICE, TEX, TEX_SCALE, activeRingShare, iconTex, isArt, type IconName } from './textures.ts';
 import { Badge } from './widgets.ts';
 
 export interface TabSpec {
@@ -33,9 +33,13 @@ export interface TabBarOptions {
 }
 
 const RIBBON_H = 64;
+/** Рисованная лента выше: орнамент в ней крупнее, и медальоны стоят на ней, как в макете. */
+const RIBBON_H_ART = 84;
 /** Медальон: обычный и активный, логические единицы. */
 const MEDAL = 76;
 const MEDAL_ACTIVE = 100;
+/** Рисованный активный медальон — ромб, круг в нём занимает 62 %: сам ромб крупнее. */
+const MEDAL_ACTIVE_ART = 132;
 
 interface Tab {
   spec: TabSpec;
@@ -48,7 +52,8 @@ interface Tab {
 
 export class TabBar extends GameObjects.Container {
   readonly ui: UiContext;
-  private ribbon: GameObjects.NineSlice;
+  private ribbon: GameObjects.NineSlice | GameObjects.TileSprite;
+  private ribbonH: number;
   private label: GameObjects.Text;
   private tabs: Tab[] = [];
   private activeId: string;
@@ -64,9 +69,20 @@ export class TabBar extends GameObjects.Container {
     this.ui = UiContext.of(scene);
     this.o = o;
     this.activeId = specs.some((s) => s.id === active) ? active : (specs[0]?.id ?? '');
-    const [sl, sr, st, sb] = SLICE.ribbon;
-    this.ribbon = new GameObjects.NineSlice(scene, 0, 0, TEX.ribbon, undefined, 100, RIBBON_H * TEX_SCALE, sl, sr, st, sb, true, false);
-    this.ribbon.setScale(1 / TEX_SCALE).setOrigin(0, 0.5);
+    if (isArt(TEX.ribbon)) {
+      // Рисованная лента — полоса орнамента, обрезанная по периоду узора: повторяется без шва.
+      // TileSprite, а не NineSlice: узор масштабируется по высоте ленты и не сплющивается.
+      this.ribbonH = RIBBON_H_ART;
+      const src = scene.textures.get(TEX.ribbon).getSourceImage();
+      const ts = new GameObjects.TileSprite(scene, 0, 0, 100, this.ribbonH, TEX.ribbon);
+      ts.setTileScale(this.ribbonH / src.height).setOrigin(0, 0.5);
+      this.ribbon = ts;
+    } else {
+      this.ribbonH = RIBBON_H;
+      const [sl, sr, st, sb] = SLICE.ribbon;
+      this.ribbon = new GameObjects.NineSlice(scene, 0, 0, TEX.ribbon, undefined, 100, RIBBON_H * TEX_SCALE, sl, sr, st, sb, true, false);
+      this.ribbon.setScale(1 / TEX_SCALE).setOrigin(0, 0.5);
+    }
     this.add(this.ribbon);
     for (const spec of specs) {
       const holder = new GameObjects.Container(scene, 0, 0);
@@ -108,11 +124,20 @@ export class TabBar extends GameObjects.Container {
     return this.activeId;
   }
 
-  /** Разместить в области вкладок. */
-  layoutIn(r: Rect): this {
+  /**
+   * Разместить в области вкладок. span — по какой ширине тянуть ленту (обычно весь экран:
+   * в макете лента идёт от края до края, а медальоны стоят в области вкладок).
+   */
+  layoutIn(r: Rect, span?: { x: number; w: number }): this {
     this.rect = r;
     this.setPosition(r.x, r.y);
-    this.ribbon.setPosition(0, r.h / 2).setSize(r.w * TEX_SCALE, RIBBON_H * TEX_SCALE);
+    const sx = span ? span.x - r.x : 0;
+    const sw = span ? span.w : r.w;
+    if (this.ribbon instanceof GameObjects.TileSprite) {
+      this.ribbon.setPosition(sx, r.h / 2).setSize(sw, this.ribbonH);
+      // Узор начинается от середины экрана: по краям он симметричен при любой ширине.
+      this.ribbon.tilePositionX = -((sw / 2) / this.ribbon.tileScaleX);
+    } else this.ribbon.setPosition(sx, r.h / 2).setSize(sw * TEX_SCALE, this.ribbonH * TEX_SCALE);
     this.step = this.tabs.length > 0 ? r.w / this.tabs.length : 0;
     this.tabs.forEach((t, i) => t.holder.setPosition(this.step * (i + 0.5), r.h / 2));
     this.applyActive(false);
@@ -151,15 +176,19 @@ export class TabBar extends GameObjects.Container {
   }
 
   private applyActive(animate: boolean): void {
-    const maxD = Math.min(this.rect.h + 8, this.step - 6);
+    const art = isArt(TEX.medalActive);
+    const maxD = art ? Math.min(this.rect.h + 32, this.step + 8) : Math.min(this.rect.h + 8, this.step - 6);
+    const share = activeRingShare();
     this.tabs.forEach((t, i) => {
       const on = t.spec.id === this.activeId;
-      const d = Math.max(40, Math.min(on ? MEDAL_ACTIVE : MEDAL, maxD));
+      const want = on ? (art ? MEDAL_ACTIVE_ART : MEDAL_ACTIVE) : MEDAL;
+      const d = Math.max(40, Math.min(want, on ? maxD : Math.min(maxD, this.step - 6)));
       t.medal.setTexture(on ? TEX.medalActive : TEX.medal);
-      // Текстура медальона — 88 единиц (176 px); у активного круг — 78 % ромба.
+      // Медальон вписан в квадрат текстуры (176 px = 88 единиц); у активного круг — доля ромба.
       t.medal.setScale(d / 88 / TEX_SCALE);
-      const ring = on ? d * 0.78 : d;
-      const iconD = ring * 0.56;
+      const ring = on ? d * share : d;
+      // Рисованное кольцо толще нарисованного кодом: иконка чуть меньше, чтобы не налезать на золото.
+      const iconD = ring * (art ? 0.6 : 0.56);
       t.icon.setScale(iconD / ICON_SIZE / TEX_SCALE);
       t.badge.setPosition(ring * 0.38, -ring * 0.38);
       this.scene.tweens.killTweensOf(t.holder);

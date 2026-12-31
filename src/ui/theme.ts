@@ -53,7 +53,7 @@ export interface TextStyleSpec {
   readonly on: PaletteToken;
 }
 
-export type ButtonVariant = 'buy' | 'primary' | 'secondary' | 'disabled';
+export type ButtonVariant = 'buy' | 'primary' | 'secondary' | 'disabled' | 'teal';
 
 export interface ButtonSpec {
   readonly fill: PaletteToken;
@@ -97,6 +97,14 @@ export const BUTTON: Readonly<Record<ButtonVariant, ButtonSpec>> = {
     rim: 'bark-500',
     text: { fill: 'parch-100', stroke: 'ink-900', on: 'parch-500' },
     price: { fill: 'verm-300', stroke: 'ink-900', on: 'parch-500' },
+  },
+  // Выбранный переключатель (×1 / ×10 / МАКС): тёмная бирюза, светлый текст — как на макете.
+  teal: {
+    fill: 'teal-600',
+    light: 'teal-400',
+    rim: 'gold-500',
+    text: { fill: 'parch-100', stroke: 'ink-900', on: 'teal-600' },
+    price: { fill: 'parch-100', stroke: 'ink-900', on: 'teal-600' },
   },
 };
 

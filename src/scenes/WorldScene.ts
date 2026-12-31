@@ -1,122 +1,337 @@
-import { GameObjects, Scene } from 'phaser';
-import { t } from '../i18n/index.ts';
-import { FONT_TITLE } from '../ui/fonts.ts';
-import { TIER_BOX, fitScale, type Layout } from '../ui/layout.ts';
-import { color, css, type PaletteToken } from '../ui/palette.ts';
+import { GameObjects, type Input, Scene } from 'phaser';
+import { ART } from '../art/manifest.ts';
+import { CONTENT, TIER_BY_NO } from '../content/index.ts';
+import { growTier, tap } from '../core/actions.ts';
+import { formatNum } from '../core/format.ts';
+import { canAfford, type Cost } from '../core/state.ts';
+import { getLocale, t } from '../i18n/index.ts';
+import { FONT_TITLE, FONT_UI } from '../ui/fonts.ts';
+import { iconTex, TEX } from '../ui/kit/textures.ts';
+import type { Layout } from '../ui/layout.ts';
+import { color, css } from '../ui/palette.ts';
 import { onLayout, sharpenTexts } from '../ui/screen.ts';
 import { SCENE } from './keys.ts';
+import { getSession } from './session.ts';
 
-/** Ярус: дупло 640×440 внутри коры (арт-библия, раздел 5). */
-const ARCH_W = 640;
-const ARCH_H = 440;
-/** Поля вокруг яруса: по бокам видно небо и даль, как в опорном макете. */
-const VIEW_PAD_X = 90;
-const VIEW_PAD_Y = 24;
+/** Ключи рисованных ассетов мира (src/art/manifest.ts → ART.world). */
+const W = {
+  bgPortrait: 'bg-portrait',
+  bgLand: 'bg-land',
+  trunk: 'trunk',
+  crown: 'crown',
+  roots: 'roots',
+  tier: (no: number) => `tier-${no}`,
+} as const;
 
-interface TierLook {
-  readonly id: string;
-  readonly fill: PaletteToken;
-  readonly glow: PaletteToken;
+const G = ART.geom;
+/** Шаг яруса в пикселях ассета коры: куски чуть заходят друг на друга, чтобы не было щели. */
+const STEP = G.trunk.h - 6;
+/** Насколько крона опускается на верхний ярус (доля её высоты): ветви свисают на кору. */
+const CROWN_DROP = 0.28;
+/** Насколько корни заходят под нижний ярус, пиксели ассета. */
+const ROOTS_TUCK = 40;
+/** Порог, после которого касание становится прокруткой, логические единицы. */
+const DRAG_START = 14;
+/** Фон сдвигается за стволом на эту долю (параллакс). */
+const PARALLAX = 0.06;
+
+/** Сколько ярусов нарисовано (на остальные интерьеров пока нет). */
+const PAINTED_TIERS = 3;
+
+interface Hit {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  on: () => void;
 }
 
-/** Временные заглушки ярусов главы 1 (снизу вверх) до настоящих ассетов в S4. */
-const TIERS: readonly TierLook[] = [
-  { id: 'serdce', fill: 'teal-900', glow: 'zhiva-500' },
-  { id: 'svetlica', fill: 'bark-300', glow: 'parch-100' },
-  { id: 'polyana', fill: 'green-600', glow: 'zhiva-300' },
-];
-
 /**
- * Мир: небо на весь экран и Древо, вписанное в область мира из раскладки.
- * Сейчас это тестовая сцена S2.2 — заглушки из фигур; камера и прокрутка яруса — S4.1.
+ * Мир: рисованная долина на весь экран и Древо из кусков коры. Каждый открытый ярус — кора
+ * с дуплом, в дупле интерьер; над верхним открытым — запертый ярус с кнопкой «Вырастить»;
+ * сверху крона, снизу корни. Ствол прокручивается вертикальным свайпом, фон чуть отстаёт.
+ * Касание Сердца (ярус 1) приносит Живу.
+ *
+ * Если ассеты мира не загрузились, рисуется прежняя заглушка из фигур.
  */
 export class WorldScene extends Scene {
-  private sky!: GameObjects.Graphics;
+  private bg!: GameObjects.Image;
   private tree!: GameObjects.Container;
-  private labels: GameObjects.Text[] = [];
+  private texts: GameObjects.Text[] = [];
+  private hits: Hit[] = [];
+  private layout: Layout | null = null;
+  /** Масштаб дерева: логических единиц на пиксель ассета коры. */
+  private k = 1;
+  /** Пределы прокрутки (y контейнера) и где стоит ствол сейчас. */
+  private minY = 0;
+  private maxY = 0;
+  private homeY = 0;
+  private builtTiers = -1;
+  private drag: { id: number; y0: number; tree0: number; moved: boolean } | null = null;
+  private fallback = false;
 
   constructor() {
     super(SCENE.world);
   }
 
   create(): void {
-    this.sky = this.add.graphics();
+    this.fallback = !this.textures.exists(W.trunk) || !this.textures.exists(W.bgPortrait);
+    this.bg = this.add.image(0, 0, this.textures.exists(W.bgPortrait) ? W.bgPortrait : '__WHITE');
     this.tree = this.add.container(0, 0);
-    this.buildTree();
+    if (this.fallback) this.bg.setTint(color('sky-500'));
     onLayout(this, (l) => this.relayout(l));
+    this.input.on('pointerdown', this.onDown, this);
+    this.input.on('pointermove', this.onMove, this);
+    this.input.on('pointerup', this.onUp, this);
+    this.input.on('pointerupoutside', this.onUp, this);
+    this.events.on('update', this.tick, this);
+  }
+
+  private get state() {
+    return getSession(this).state;
+  }
+
+  private tick(): void {
+    if (this.layout && this.state.tiers !== this.builtTiers) this.relayout(this.layout);
   }
 
   private relayout(l: Layout): void {
-    const g = this.sky.clear();
-    // Небо FX-01 позже станет шейдером; пока — градиент sky-700 → sky-200.
-    g.fillGradientStyle(color('sky-700'), color('sky-700'), color('sky-200'), color('sky-200'), 1);
-    g.fillRect(0, 0, l.width, l.height);
-    // Дальний лес и холмы у земли.
-    const ground = l.height * 0.82;
-    g.fillStyle(color('green-500')).fillEllipse(l.width * 0.2, ground, l.width * 0.9, l.height * 0.22);
-    g.fillStyle(color('green-600')).fillEllipse(l.width * 0.85, ground + 10, l.width * 0.9, l.height * 0.2);
-    g.fillStyle(color('green-800')).fillRect(0, ground + 20, l.width, l.height - ground - 20);
+    this.layout = l;
+    const land = l.width > l.height;
+    // Фон — «cover» на весь экран с запасом по высоте для параллакса.
+    const bgKey = land && this.textures.exists(W.bgLand) ? W.bgLand : W.bgPortrait;
+    if (this.textures.exists(bgKey)) this.bg.setTexture(bgKey);
+    const src = this.bg.frame;
+    const cover = Math.max(l.width / src.width, (l.height * (1 + PARALLAX * 2)) / src.height);
+    this.bg.setScale(cover).setPosition(l.width / 2, l.height / 2);
+    if (this.fallback) this.bg.setDisplaySize(l.width, l.height);
 
-    const k = fitScale(l.world, TIER_BOX.w + 2 * VIEW_PAD_X, TIER_BOX.h + VIEW_PAD_Y);
-    this.tree.setScale(k);
-    this.tree.setPosition(l.world.x + l.world.w / 2, l.world.y + l.world.h - VIEW_PAD_Y * k);
-    sharpenTexts(this.labels, l);
+    // Ярус занимает ~62 % высоты области мира (видно и соседний), но не шире области мира.
+    this.k = Math.min((l.world.w * 0.98) / G.trunk.w, (l.world.h * 0.62) / G.trunk.h);
+    this.tree.setScale(this.k);
+    this.build();
+    this.tree.x = l.world.x + l.world.w / 2;
+    this.placeHome(l);
+    sharpenTexts(this.texts, l);
   }
 
-  /** Древо в координатах контейнера: (0, 0) — середина низа яруса 1, ярусы идут вверх. */
-  private buildTree(): void {
-    const bw = TIER_BOX.w;
-    const bh = TIER_BOX.h;
+  /** Сколько ярусов показать открытыми и есть ли над ними запертый. */
+  private tierPlan(): { open: number; locked: number | null } {
+    const open = Math.max(1, Math.min(this.state.tiers, CONTENT.tiers.length));
+    const next = TIER_BY_NO.get(open + 1);
+    return { open, locked: next && next.available ? next.no : null };
+  }
+
+  /** Собрать Древо в координатах контейнера: (0, 0) — середина низа яруса 1, пиксели ассетов. */
+  private build(): void {
+    this.tree.removeAll(true);
+    this.texts = [];
+    this.hits = [];
+    this.builtTiers = this.state.tiers;
+    if (this.fallback) return this.buildFallback();
+    const { open, locked } = this.tierPlan();
+    const pieces = open + (locked ? 1 : 0);
+    const top = (i: number): number => -(i + 1) * STEP; // верх куска коры i (0 — ярус 1)
+    const [hx1, hy1, hx2, hy2] = G.trunk.hollow;
+    const hw = hx2 - hx1;
+    const hh = hy2 - hy1;
+    const hcx = (hx1 + hx2) / 2 - G.trunk.w / 2;
+
+    // Корни — под нижним ярусом.
+    this.tree.add(this.add.image(0, -ROOTS_TUCK, W.roots).setOrigin(0.5, 0));
+
+    // Интерьеры — за корой: дупло в коре прозрачное.
+    for (let i = 0; i < pieces; i++) {
+      const no = i + 1;
+      const hcy = top(i) + (hy1 + hy2) / 2;
+      if (no <= open) {
+        const key = this.textures.exists(W.tier(no)) ? W.tier(no) : W.tier(Math.min(no, PAINTED_TIERS));
+        const img = this.add.image(hcx, hcy, key);
+        img.setScale(Math.max(hw / img.width, hh / img.height) * 1.02);
+        this.tree.add(img);
+        if (no === 1) this.hits.push({ x: hcx - hw / 2, y: hcy - hh / 2, w: hw, h: hh, on: () => this.tapHeart(hcx, hcy) });
+      } else {
+        // Запертый ярус: тёмное дупло с отблеском следующего интерьера.
+        const back = this.add.rectangle(hcx, hcy, hw + 40, hh + 40, color('ink-900'));
+        this.tree.add(back);
+        const key = W.tier(Math.min(no, PAINTED_TIERS));
+        if (this.textures.exists(key)) {
+          const ghost = this.add.image(hcx, hcy, key).setAlpha(0.22).setTint(color('teal-600'));
+          ghost.setScale(Math.max(hw / ghost.width, hh / ghost.height) * 1.02);
+          this.tree.add(ghost);
+        }
+      }
+    }
+    // Кора поверх интерьеров, снизу вверх.
+    for (let i = 0; i < pieces; i++) this.tree.add(this.add.image(0, top(i) + STEP, W.trunk).setOrigin(0.5, 1));
+    // Крона над верхним куском.
+    const crownBottom = top(pieces - 1) + G.crown.h * CROWN_DROP;
+    this.tree.add(this.add.image(0, crownBottom, W.crown).setOrigin(0.5, 1));
+
+    if (locked) this.buildGrow(locked, hcx, top(pieces - 1) + (hy1 + hy2) / 2, hh);
+
+    // Пределы прокрутки в пикселях ассета: от верха кроны до низа корней.
+    this.contentTop = crownBottom - G.crown.h;
+    this.contentBottom = -ROOTS_TUCK + G.roots.h;
+    this.focusY = top(open - 1); // граница верхнего открытого и запертого ярусов
+  }
+
+  private contentTop = 0;
+  private contentBottom = 0;
+  private focusY = 0;
+
+  /** Кнопка «Вырастить ярус» в запертом дупле: замок, медальон со стрелкой и цена. */
+  private buildGrow(no: number, x: number, y: number, hh: number): void {
+    const def = TIER_BY_NO.get(no);
+    if (!def) return;
+    const u = 1 / this.k; // логическая единица в пикселях ассета
+    const d = 128 * u;
+    const medal = this.add.image(x, y, TEX.medalActive).setDisplaySize(d * 1.25, d * 1.25);
+    const icon = this.add.image(x, y, iconTex('upgrades')).setDisplaySize(d * 0.5, d * 0.5);
+    const lock = this.add.image(x, y - d * 0.95, iconTex('lock')).setDisplaySize(d * 0.55, d * 0.55);
+    const glow = this.add.circle(x, y, d * 0.75, color('gold-300'), 0.18);
+    this.tweens.add({ targets: glow, scale: 1.25, alpha: 0.05, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    const name = this.label(x, y - hh * 0.36, t(`tier.${def.id}.name`), 30 * u, true);
+    const cost = Object.entries(def.growCost as Cost)
+      .map(([res, v]) => `${formatNum(v, { locale: getLocale() })} ${t(`res.${res}.name`)}`)
+      .join(' · ');
+    const price = this.label(x, y + d * 0.92, cost, 26 * u, false);
+    const ok = canAfford(this.state, def.growCost as Cost);
+    price.setColor(css(ok ? 'zhiva-300' : 'parch-300'));
+    this.tree.add([glow, medal, icon, lock, name, price]);
+    this.hits.push({ x: x - d * 0.6, y: y - d * 0.6, w: d * 1.2, h: d * 1.2, on: () => this.grow(medal) });
+  }
+
+  private label(x: number, y: number, s: string, size: number, title: boolean): GameObjects.Text {
+    const txt = this.add
+      .text(x, y, s, {
+        fontFamily: title ? FONT_TITLE : FONT_UI,
+        fontSize: `${Math.round(size)}px`,
+        fontStyle: title ? 'normal' : '900',
+        color: css('parch-100'),
+        stroke: css('ink-900'),
+        strokeThickness: Math.max(2, Math.round(size * 0.2)),
+      })
+      .setOrigin(0.5);
+    this.texts.push(txt);
+    return txt;
+  }
+
+  /** Поставить ствол «домой»: граница верхнего открытого яруса — на 38 % области мира. */
+  private placeHome(l: Layout): void {
+    const k = this.k;
+    const view = l.world;
+    // Пределы: содержимое не отрывается от краёв области мира.
+    const lo = view.y + view.h - this.contentBottom * k; // ниже нельзя: корни оторвутся от низа
+    const hi = view.y - this.contentTop * k; // выше нельзя: крона оторвётся от верха
+    this.minY = Math.min(lo, hi);
+    this.maxY = Math.max(lo, hi);
+    this.homeY = this.clampY(view.y + view.h * 0.38 - this.focusY * k);
+    this.setTreeY(this.homeY);
+  }
+
+  private clampY(y: number): number {
+    return Math.min(this.maxY, Math.max(this.minY, y));
+  }
+
+  private setTreeY(y: number): void {
+    this.tree.y = y;
+    const l = this.layout;
+    if (!l) return;
+    const room = (this.bg.displayHeight - l.height) / 2;
+    const shift = Math.max(-room, Math.min(room, (y - this.homeY) * PARALLAX));
+    this.bg.y = l.height / 2 + shift;
+  }
+
+  // --- Касания ---
+
+  /** Касание внутри области мира (а не по панелям интерфейса поверх). */
+  private inWorld(p: Input.Pointer): boolean {
+    const l = this.layout;
+    if (!l) return false;
+    const w = l.world;
+    return p.worldX >= w.x && p.worldX <= w.x + w.w && p.worldY >= w.y && p.worldY <= w.y + w.h;
+  }
+
+  private onDown(p: Input.Pointer): void {
+    if (!this.inWorld(p)) return;
+    this.tweens.killTweensOf(this.tree);
+    this.drag = { id: p.id, y0: p.worldY, tree0: this.tree.y, moved: false };
+  }
+
+  private onMove(p: Input.Pointer): void {
+    const d = this.drag;
+    if (!d || d.id !== p.id || !p.isDown) return;
+    const dy = p.worldY - d.y0;
+    if (!d.moved && Math.abs(dy) < DRAG_START) return;
+    d.moved = true;
+    // За пределами — с сопротивлением, как резинка.
+    let y = d.tree0 + dy;
+    if (y > this.maxY) y = this.maxY + (y - this.maxY) * 0.3;
+    if (y < this.minY) y = this.minY + (y - this.minY) * 0.3;
+    this.setTreeY(y);
+  }
+
+  private onUp(p: Input.Pointer): void {
+    const d = this.drag;
+    if (!d || d.id !== p.id) return;
+    this.drag = null;
+    if (d.moved) {
+      const to = this.clampY(this.tree.y);
+      if (to !== this.tree.y) this.tweens.add({ targets: this.tree, y: to, duration: 260, ease: 'Quad.easeOut', onUpdate: () => this.setTreeY(this.tree.y) });
+      return;
+    }
+    // Касание: переводим в координаты дерева.
+    const lx = (p.worldX - this.tree.x) / this.k;
+    const ly = (p.worldY - this.tree.y) / this.k;
+    for (const h of this.hits) if (lx >= h.x && lx <= h.x + h.w && ly >= h.y && ly <= h.y + h.h) return h.on();
+  }
+
+  private tapHeart(x: number, y: number): void {
+    const s = this.state;
+    const v = tap(s, s.lastTickAt);
+    const u = 1 / this.k;
+    const jx = x + (Math.random() - 0.5) * 220;
+    const txt = this.label(jx, y, `+${formatNum(v, { locale: getLocale() })}`, 40 * u, false).setColor(css('zhiva-300'));
+    const ico = this.add.image(jx - txt.width / 2 - 26 * u, y, iconTex('zhiva')).setDisplaySize(44 * u, 44 * u);
+    if (this.layout) sharpenTexts([txt], this.layout);
+    this.tree.add([txt, ico]);
+    this.tweens.add({
+      targets: [txt, ico],
+      y: `-=${160 * u}`,
+      alpha: 0,
+      duration: 900,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        txt.destroy();
+        ico.destroy();
+        this.texts = this.texts.filter((x) => x !== txt);
+      },
+    });
+  }
+
+  private grow(target: GameObjects.Image): void {
+    const r = growTier(this.state, this.state.lastTickAt);
+    if (r.ok) return; // tick перестроит Древо
+    this.tweens.add({ targets: target, angle: { from: -6, to: 6 }, duration: 60, yoyo: true, repeat: 2, onComplete: () => target.setAngle(0) });
+  }
+
+  // --- Заглушка без ассетов ---
+
+  private buildFallback(): void {
     const g = this.add.graphics();
     this.tree.add(g);
-
-    // Корни и ствол ниже яруса 1.
-    g.fillStyle(color('bark-600')).fillTriangle(-bw * 0.7, 140, bw * 0.7, 140, 0, -40);
-    g.fillStyle(color('bark-500')).fillRect(-bw / 2 - 20, -40, bw + 40, 180);
-
-    // Крона над верхним ярусом.
-    const crownY = -TIERS.length * bh;
-    for (const [dx, dy, r, c] of [
-      [-300, -40, 220, 'green-600'],
-      [300, -40, 220, 'green-600'],
-      [0, -160, 280, 'green-500'],
-      [-160, -260, 200, 'green-400'],
-      [180, -250, 190, 'green-400'],
-    ] as const) {
-      g.fillStyle(color(c)).fillCircle(dx, crownY + dy, r);
-    }
-
-    TIERS.forEach((tier, i) => {
+    const bw = 1100;
+    const bh = STEP;
+    const open = this.tierPlan().open;
+    for (let i = 0; i < open; i++) {
       const top = -(i + 1) * bh;
-      // Кора.
-      g.fillStyle(color('ink-900')).fillRoundedRect(-bw / 2 - 4, top - 4, bw + 8, bh + 8, 44);
-      g.fillStyle(color('bark-500')).fillRoundedRect(-bw / 2, top, bw, bh, 40);
-      // Дупло-арка.
-      const ax = -ARCH_W / 2;
-      const ay = top + (bh - ARCH_H) / 2;
-      g.fillStyle(color('ink-900')).fillRoundedRect(ax - 4, ay - 4, ARCH_W + 8, ARCH_H + 8, { tl: 200, tr: 200, bl: 24, br: 24 });
-      g.fillStyle(color(tier.fill)).fillRoundedRect(ax, ay, ARCH_W, ARCH_H, { tl: 196, tr: 196, bl: 20, br: 20 });
-      g.fillStyle(color(tier.glow), 0.85).fillCircle(0, ay + ARCH_H * 0.62, 70);
-      g.fillStyle(color(tier.glow), 0.25).fillCircle(0, ay + ARCH_H * 0.62, 130);
-      // Пол между ярусами с полосой орнамента.
-      g.fillStyle(color('bark-600')).fillRect(-bw / 2, top + bh - 22, bw, 22);
-      g.fillStyle(color('verm-500'));
-      for (let x = -bw / 2 + 24; x < bw / 2 - 12; x += 40) {
-        g.fillTriangle(x, top + bh - 11, x + 12, top + bh - 20, x + 24, top + bh - 11);
-        g.fillTriangle(x, top + bh - 11, x + 12, top + bh - 2, x + 24, top + bh - 11);
-      }
-
-      const label = this.add
-        .text(0, ay + 64, t(`tier.${tier.id}.name`), {
-          fontFamily: FONT_TITLE,
-          fontSize: '34px',
-          color: css('parch-100'),
-          stroke: css('ink-900'),
-          strokeThickness: 6,
-        })
-        .setOrigin(0.5);
-      this.labels.push(label);
-      this.tree.add(label);
-    });
+      g.fillStyle(color('ink-900')).fillRoundedRect(-bw / 2 - 6, top - 6, bw + 12, bh + 12, 60);
+      g.fillStyle(color('bark-500')).fillRoundedRect(-bw / 2, top, bw, bh, 56);
+      g.fillStyle(color('teal-900')).fillRoundedRect(-380, top + 60, 760, bh - 200, { tl: 300, tr: 300, bl: 30, br: 30 });
+    }
+    this.contentTop = -open * bh - 200;
+    this.contentBottom = 100;
+    this.focusY = -open * bh;
   }
 }
