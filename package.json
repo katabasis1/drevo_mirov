@@ -28,7 +28,8 @@
     "deps:offline": "node tools/deps/install-offline.ts /files/pod/game/deps .",
     "lint:texts": "node tools/texts/lint-texts.ts",
     "kit-check": "node tools/shots/kit-check.ts",
-    "save": "node tools/save-pod.ts"
+    "save": "node tools/save-pod.ts",
+    "juice-check": "node tools/shots/juice-check.ts"
   },
   "dependencies": {
     "@fontsource/nunito": "^5.2.0",

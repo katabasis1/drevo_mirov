@@ -81,6 +81,12 @@ export class ProgressBar extends GameObjects.Container {
   private bh: number;
   private shown = 0;
   private target = 0;
+  /**
+   * Докрутка заливки. Это твин-счётчик, а не твин самой полосы: `killTweensOf(this)` его не
+   * останавливает. Поэтому держим ссылку и гасим сами — иначе после перестройки экрана
+   * (поворот посреди докрутки) твин зовёт apply() на уничтоженной полосе и игра падает.
+   */
+  private tw: Tweens.Tween | null = null;
 
   constructor(scene: Scene, x: number, y: number, w: number, h = 28, withLabel = false) {
     super(scene, x, y);
@@ -93,25 +99,34 @@ export class ProgressBar extends GameObjects.Container {
     this.label = withLabel ? ui.text(w / 2, h / 2, '', { size: TYPE.caption, color: 'parch-100', stroke: 'ink-900', weight: '900' }) : null;
     if (this.label) this.add(this.label);
     this.apply(0);
+    this.once('destroy', () => this.stopFill());
     scene.add.existing(this);
+  }
+
+  private stopFill(): void {
+    this.tw?.remove();
+    this.tw = null;
   }
 
   /** Доля 0..1. animate — заливка доезжает за MOTION.barFill. */
   setValue(p: number, animate = true): this {
     const v = Math.max(0, Math.min(1, Number.isFinite(p) ? p : 0));
     this.target = v;
-    this.scene.tweens.killTweensOf(this);
+    this.stopFill();
     if (!animate || v < this.shown) {
       // Сброс (новый уровень) — сразу, без «отката» назад.
       this.apply(v);
       return this;
     }
-    this.scene.tweens.addCounter({
+    this.tw = this.scene.tweens.addCounter({
       from: this.shown,
       to: v,
       duration: MOTION.barFill,
       ease: 'Cubic.easeOut',
       onUpdate: (tw) => this.apply(tw.getValue() ?? v),
+      onComplete: () => {
+        this.tw = null;
+      },
     });
     return this;
   }
@@ -126,6 +141,8 @@ export class ProgressBar extends GameObjects.Container {
   }
 
   private apply(v: number): void {
+    // Полоса уже уничтожена (на всякий случай: твин гасится в stopFill).
+    if (!this.scene) return;
     this.shown = v;
     // Меньше двух скруглений заливку не рисуем — иначе выходит уродливая «точка».
     const min = (SLICE.bar[0] + SLICE.bar[1]) / TEX_SCALE;

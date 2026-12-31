@@ -8,7 +8,8 @@
  * покупка, «не хватает», перетаскивание и инерция списка, касание с перетаскиванием не
  * покупает, долгое нажатие показывает карточку, вкладки (повторное касание — к началу
  * списка), окно, окно поверх окна, Esc, крестик, окно не пропускает касания к экрану под
- * ним, всплывающие сообщения, выход из витрины. Снимки в трёх размерах и на английском.
+ * ним, всплывающие сообщения, выход из витрины, поворот после выхода и посреди докрутки
+ * полос прогресса игры. Снимки в трёх размерах и на английском.
  * Релиз: витрины нет ни по адресу, ни в тексте сборки.
  */
 import { execFileSync } from 'node:child_process';
@@ -285,6 +286,20 @@ async function main(): Promise<void> {
       await tap(cdp, await at(cdp, 'ctl:Выйти'));
       const gone = await until(cdp, `!window.drevoKit && window.drevoGame.scene.isActive('UI')`, 5_000);
       check('«Выйти» закрывает витрину и возвращает интерфейс игры', gone, '');
+
+      // Поворот после выхода и посреди докрутки полос прогресса в игре. Ошибки S3.1, найдены
+      // на S3.2: подписка витрины на раскладку переживала scene.remove и трогала уничтоженную
+      // камеру; твин заливки жил дольше полосы и падал с «Cannot read property 'resize'».
+      const bars = await evaluate<number>(
+        cdp,
+        `(() => { const ui = window.drevoGame.scene.getScene('UI'); let n = 0;
+          for (const r of ui.rows ?? []) if (r.bar) { r.bar.setValue(0, false); r.bar.setValue(1); n++; } return n; })()`,
+      );
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: false });
+      await sleep(2000);
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: false });
+      await sleep(1000);
+      check('поворот после выхода и посреди докрутки полос — без ошибок', bars > 0 && cdp.logs.length === 0, `полос ${bars}`);
       check('портрет: в консоли нет ошибок', cdp.logs.length === 0, cdp.logs.join(' | '));
       await tab.close();
     }

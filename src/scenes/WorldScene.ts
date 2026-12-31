@@ -305,7 +305,7 @@ export class WorldScene extends Scene {
       onComplete: () => {
         txt.destroy();
         ico.destroy();
-        this.texts = this.texts.filter((x) => x !== txt);
+        this.texts = this.texts.filter((o) => o !== txt);
       },
     });
   }

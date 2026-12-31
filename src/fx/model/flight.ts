@@ -122,6 +122,14 @@ export function floatFrame(t: number, rise: number = FLOAT.rise): FloatFrame {
   return { dy, alpha: Math.max(0, alpha), scale };
 }
 
+/**
+ * Где начать число, чтобы оно не улетело за верх экрана: к концу подъёма его верх (низ текста
+ * минус высота) должен остаться ниже top. Число у самого счётчика наверху стартует ниже точки.
+ */
+export function floatStartY(y: number, rise: number, height: number, top: number): number {
+  return Math.max(y, top + rise + height);
+}
+
 /** Сдвиг вбок для n-го числа подряд, чтобы частые числа в одной точке не слипались. */
 export function floatJitter(n: number, width = 44): number {
   const seq = [0, 1, -1, 0.5, -0.5, 0.8, -0.8];

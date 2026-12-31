@@ -11,7 +11,7 @@
  * статус платформы и пауза заглушки (drevoPlatform).
  *
  * В консоли: drevoDebug.speed(n), drevoDebug.grant('zhiva', 1e6), drevoDebug.tier(),
- * drevoDebug.panel(true/false), drevoDebug.info().
+ * drevoDebug.panel(true/false), drevoDebug.kit(), drevoDebug.juice(), drevoDebug.info().
  */
 import { Core, type Game } from 'phaser';
 import { CONTENT, textKey } from '../content/index.ts';
@@ -38,6 +38,8 @@ export interface DebugDeps {
   now: () => number;
   /** Открыть/закрыть витрину интерфейса (S3.1). */
   kit?: (want?: boolean) => boolean;
+  /** Открыть/закрыть демо «сочности» (S3.2). */
+  juice?: (want?: boolean) => boolean;
 }
 
 export interface DebugConsole {
@@ -47,6 +49,8 @@ export interface DebugConsole {
   panel(show?: boolean): boolean;
   /** Витрина набора интерфейса: открыть, закрыть или переключить. */
   kit(show?: boolean): boolean;
+  /** Демо «сочности»: открыть, закрыть или переключить. */
+  juice(show?: boolean): boolean;
   info(): Record<string, unknown>;
 }
 
@@ -148,6 +152,7 @@ export function installDebug(d: DebugDeps, show: boolean): DebugConsole {
       return root !== null;
     },
     kit: (want) => d.kit?.(want) ?? false,
+    juice: (want) => d.juice?.(want) ?? false,
     info: () => ({
       fps: Math.round(meter.read()?.fps ?? 0),
       frameMs: Number((meter.read()?.avgMs ?? 0).toFixed(1)),
@@ -240,7 +245,12 @@ export function installDebug(d: DebugDeps, show: boolean): DebugConsole {
       ...resRows.map((x) => x.row),
       el('div', { class: 'row' }, tierInfo, button('Ярус +1', () => api.tier())),
       el('div', { class: 'sec' }, 'Интерфейс'),
-      el('div', { class: 'row' }, button('Витрина', () => say(api.kit() ? 'Витрина открыта: «Выйти» — назад к игре' : 'Витрина закрыта'))),
+      el(
+        'div',
+        { class: 'row' },
+        button('Витрина', () => say(api.kit() ? 'Витрина открыта: «Выйти» — назад к игре' : 'Витрина закрыта')),
+        button('Сочность', () => say(api.juice() ? 'Демо «сочности» открыто: «Выйти» — назад к игре' : 'Демо «сочности» закрыто')),
+      ),
       el('div', { class: 'sec' }, 'Сохранение'),
       el(
         'div',

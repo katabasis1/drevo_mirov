@@ -12,6 +12,7 @@
  * названия вкладок берутся из таблиц, чтобы видеть длину английских строк.
  */
 import { type Game, GameObjects, Scene } from 'phaser';
+import { formatNum } from '../core/format.ts';
 import { t } from '../i18n/index.ts';
 import type { Layout, Rect } from '../ui/layout.ts';
 import { Button } from '../ui/kit/Button.ts';
@@ -327,7 +328,7 @@ export class KitScene extends Scene {
       w: btnW,
       h: btnH,
       label: '',
-      price: fmt(u.price),
+      price: price(u.price),
       icon: 'zhiva',
       gate: list.gate,
       onTap: () => this.buy(u),
@@ -414,7 +415,7 @@ export class KitScene extends Scene {
   }
 
   private syncRow(r: Row, animate: boolean): void {
-    r.b.setAffordable(this.zhiva >= r.u.price).setPrice(fmt(r.u.price));
+    r.b.setAffordable(this.zhiva >= r.u.price).setPrice(price(r.u.price));
     r.lvl.setText(`ур. ${r.u.level}`);
     r.fitName();
     r.bar.setValue((r.u.level % 10) / 10, animate);
@@ -492,9 +493,12 @@ function boundsOf(o: GameObjects.Container): Box | null {
   return { x: b.x, y: b.y, w: b.width, h: b.height };
 }
 
+/** Цена на кнопке — коротко, как в игре: «4,95M» (core/format, запятая и усечение вниз). */
+function price(n: number): string {
+  return formatNum(n, { integer: true });
+}
+
+/** Цена в тексте карточки — словами: «4,95 млн». */
 function fmt(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)} млрд`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} млн`;
-  if (n >= 1e4) return `${(n / 1e3).toFixed(1)} тыс.`;
-  return String(n);
+  return formatNum(n, { notation: 'words', integer: true });
 }

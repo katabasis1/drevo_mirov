@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Num } from '../src/core/num.ts';
-import { FLOAT, bezier, flightTotalMs, floatFrame, floatJitter, planFlight, splitReward } from '../src/fx/model/flight.ts';
+import { FLOAT, bezier, flightTotalMs, floatFrame, floatJitter, floatStartY, planFlight, splitReward } from '../src/fx/model/flight.ts';
 import { Pool } from '../src/fx/model/pool.ts';
 
 test('кривая Безье начинается и заканчивается в своих точках', () => {
@@ -75,4 +75,13 @@ test('пул: переиспользует свободные и не растё
   pool.release(a);
   pool.release(a);
   assert.equal(pool.active, 2);
+});
+
+test('всплывающее число у верхнего края стартует ниже, чтобы не уйти за экран', () => {
+  // Обычная точка в середине экрана не двигается.
+  assert.equal(floatStartY(400, 90, 50, 0), 400);
+  // У счётчика наверху: к концу подъёма верх текста ровно на краю безопасной зоны.
+  const y = floatStartY(30, 90, 50, 24);
+  assert.equal(y, 164);
+  assert.ok(y - 90 - 50 >= 24);
 });

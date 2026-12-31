@@ -12,7 +12,7 @@ import type { GameObjects, Scene } from 'phaser';
 import { ScreenStack } from '../model/stack.ts';
 import { keyToDir, nextFocus, type Focusable } from '../model/focus.ts';
 import type { Layout, Rect } from '../layout.ts';
-import { LAYOUT_EVENT, getLayout, textResolution } from '../screen.ts';
+import { LAYOUT_EVENT, getLayout, onSceneEnd, textResolution } from '../screen.ts';
 import { css, type PaletteToken } from '../palette.ts';
 import { FONT_TITLE, FONT_UI } from '../fonts.ts';
 import { TEXT_STROKE } from '../theme.ts';
@@ -87,7 +87,7 @@ export class UiContext {
     const onUpdate = (): void => this.updateRing();
     scene.events.on('postupdate', onUpdate);
     this.stack.onChange(() => this.afterStackChange());
-    scene.events.once('shutdown', () => {
+    onSceneEnd(scene, () => {
       scene.game.events.off(LAYOUT_EVENT, onLayout);
       kb?.off('keydown', onKey);
       scene.input.off('pointerdown', onPointer);

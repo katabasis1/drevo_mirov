@@ -190,9 +190,9 @@ export class UIScene extends Scene {
     const slot = room / TOP_RES.length;
     const cy = r.y + r.h / 2;
     TOP_RES.forEach((x, i) => {
-      const c = this.keep(new Counter(this, x0 + slot * i + 4, cy, { icon: x.icon, size: TYPE.number * 0.92, initial: getRes(this.state, x.res) }));
-      c.setMaxWidth(slot - 10);
-      this.counters.push({ res: x.res, c });
+      const counter = this.keep(new Counter(this, x0 + slot * i + 4, cy, { icon: x.icon, size: TYPE.number * 0.92, initial: getRes(this.state, x.res) }));
+      counter.setMaxWidth(slot - 10);
+      this.counters.push({ res: x.res, c: counter });
       if (i > 0) {
         // Тонкий разделитель между счётчиками, как прорезь на плашке.
         const sep = this.keep(this.add.rectangle(x0 + slot * i - 3, cy, 2, r.h * 0.42, color('bark-500'), 0.45));
@@ -370,7 +370,8 @@ export class UIScene extends Scene {
       r.btn.setAffordable(q.affordable);
       if (r.item.kind === 'gen') {
         const next = nextMilestone(owned);
-        const prev = [...MILESTONES].reverse().find((m) => m <= owned) ?? 0;
+        // Последняя пройденная веха. Не toReversed(): код игры — ES2020.
+        const prev = MILESTONES.reduce((acc, m) => (m <= owned ? m : acc), 0);
         r.lvl.setText(this.mode === 1 || q.count <= 1 ? t('ui.level', { n: owned }) : `${t('ui.level', { n: owned })} +${q.count}`);
         r.bar?.setValue(next ? (owned - prev) / (next - prev) : 1);
         r.count?.setText(next ? `${owned}/${next}` : `${owned}`);

@@ -34,7 +34,7 @@ async function until(cdp: Cdp, expr: string, ms: number): Promise<boolean> {
   return false;
 }
 
-/** Что видно на экране: тексты всех сцен и их шрифты, язык страницы, загруженные шрифты. */
+/** Что видно на экране: тексты всех сцен (с вложенными) и их шрифты, язык страницы, загруженные шрифты. */
 interface Seen {
   lang: string;
   title: string;
@@ -43,8 +43,11 @@ interface Seen {
   fonts: { ruslan: boolean; nunito: boolean };
 }
 
+// С S3.1 тексты лежат в контейнерах (кнопки, вкладки, панели): обходим дерево целиком,
+// иначе с верхнего уровня видна одна строка «0/с» и готовность игры не наступает.
 const SEEN = `(() => {
-  const objs = window.drevoGame ? window.drevoGame.scene.getScenes(true).flatMap((s) => s.children.list) : [];
+  const walk = (o) => (o.list ? [o, ...o.list.flatMap(walk)] : [o]);
+  const objs = window.drevoGame ? window.drevoGame.scene.getScenes(true).flatMap((s) => s.children.list.flatMap(walk)) : [];
   const texts = objs.filter((o) => o.type === 'Text');
   return {
     lang: document.documentElement.lang,
@@ -91,7 +94,7 @@ async function main(): Promise<void> {
       const tab = await open(DEV, '');
       await ready(tab.cdp);
       const s = await evaluate<Seen>(tab.cdp, SEEN);
-      check('заглушка без ?lang: русский', s.lang === 'ru' && s.title === 'Древо миров' && s.texts.includes('Улучшения'), s.texts.join(' | '));
+      check('без ?lang: русский', s.lang === 'ru' && s.title === 'Древо миров' && s.texts.includes('Улучшения') && s.texts.includes('Берестяная светлица'), s.texts.join(' | '));
       check('шрифты загружены, тексты нарисованы ими', s.fonts.ruslan && s.fonts.nunito && s.families.every((f) => /Nunito|Ruslan/.test(f)), JSON.stringify(s.fonts) + ' ' + s.families.join(' / '));
       await shot(tab.cdp, 'i18n-ru-portrait.png');
       check('ru: в консоли нет ошибок и предупреждений', tab.cdp.logs.length === 0, tab.cdp.logs.join(' | '));
@@ -103,7 +106,9 @@ async function main(): Promise<void> {
       await ready(tab.cdp);
       const s = await evaluate<Seen>(tab.cdp, SEEN);
       const cyr = s.texts.filter((x) => /[А-Яа-яЁё]/.test(x));
-      check('заглушка ?lang=en: английский, ни одной русской строки', s.lang === 'en' && s.title === 'Tree of Worlds' && s.texts.includes('Upgrades') && s.texts.includes('Helpers') && cyr.length === 0, s.texts.join(' | '));
+      // С S3.1 помощники и улучшения в одном списке, вкладки подписаны только у выбранной:
+      // вместо «Helpers» (панель S2.9) проверяем переведённое название яруса из контента.
+      check('?lang=en: английский, ни одной русской строки', s.lang === 'en' && s.title === 'Tree of Worlds' && s.texts.includes('Upgrades') && s.texts.includes('Birch-bark Chamber') && cyr.length === 0, s.texts.join(' | '));
       await shot(tab.cdp, 'i18n-en-landscape.png');
       check('en: в консоли нет ошибок и предупреждений', tab.cdp.logs.length === 0, tab.cdp.logs.join(' | '));
       await tab.close();

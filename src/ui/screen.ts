@@ -44,8 +44,27 @@ export function fitCamera(cam: Cameras.Scene2D.Camera, layout: Layout): void {
 }
 
 /**
+ * fn — один раз, когда сцена закончилась. `scene.stop` присылает 'shutdown', а `scene.remove`
+ * (демо в отладке) — только 'destroy', без 'shutdown'. Подписка на одно из них оставляет
+ * обработчики игры жить после удаления сцены: на следующей смене раскладки они трогают
+ * уже уничтоженную камеру.
+ */
+export function onSceneEnd(scene: Scene, fn: () => void): void {
+  let done = false;
+  const run = (): void => {
+    if (done) return;
+    done = true;
+    scene.events.off('shutdown', run);
+    scene.events.off('destroy', run);
+    fn();
+  };
+  scene.events.once('shutdown', run);
+  scene.events.once('destroy', run);
+}
+
+/**
  * Подписка сцены на смену раскладки: fn вызывается сразу и при каждом изменении окна.
- * Отписка — автоматически при остановке сцены.
+ * Отписка — автоматически, когда сцена остановлена или удалена.
  */
 export function onLayout(scene: Scene, fn: (layout: Layout) => void): void {
   const handler = (l: Layout): void => {
@@ -53,7 +72,7 @@ export function onLayout(scene: Scene, fn: (layout: Layout) => void): void {
     fn(l);
   };
   scene.game.events.on(LAYOUT_EVENT, handler);
-  scene.events.once('shutdown', () => scene.game.events.off(LAYOUT_EVENT, handler));
+  onSceneEnd(scene, () => scene.game.events.off(LAYOUT_EVENT, handler));
   handler(getLayout(scene));
 }
 

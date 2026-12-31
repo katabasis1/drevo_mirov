@@ -24,13 +24,32 @@ test('пружина с отскоком перелетает цель, а пр�
   assert.ok(run(new Spring(1, stiff).displace(-0.1), 1, 60).max <= 1 + 1e-9);
 });
 
+/** Положение пружины через 0,1 с после толчка при заданной частоте кадров. */
+function springAt(fps: number): number {
+  const s = new Spring(1, SPRING.pop).displace(-0.12);
+  for (let i = 0; i < Math.round(0.1 * fps); i++) s.step(1 / fps);
+  return s.value;
+}
+
 test('пружина почти не зависит от частоты кадров', () => {
-  const at = (fps: number): number => {
-    const s = new Spring(1, SPRING.pop).displace(-0.12);
-    for (let i = 0; i < Math.round(0.1 * fps); i++) s.step(1 / fps);
-    return s.value;
-  };
-  assert.ok(Math.abs(at(30) - at(144)) < 0.01, `${at(30)} vs ${at(144)}`);
+  const slow = springAt(30);
+  const fast = springAt(144);
+  assert.ok(Math.abs(slow - fast) < 0.01, `${slow} vs ${fast}`);
+});
+
+test('пружина: частые толчки складываются, но не дальше предела', () => {
+  const s = new Spring(1, SPRING.tap);
+  for (let i = 0; i < 30; i++) s.displace(-0.09, 0.25);
+  assert.ok(Math.abs(s.value - 0.75) < 1e-9, `${s.value}`);
+  // Отпущенная из предела пружина перелетает цель умеренно и успокаивается.
+  const { max, end } = run(s, 2, 60);
+  assert.ok(max < 1.25 && end === 1, `max ${max}, end ${end}`);
+  // Скорость прыжка тоже ограничена.
+  const y = new Spring(0, SPRING.pop);
+  for (let i = 0; i < 30; i++) y.kick(-400, 600);
+  assert.equal(y.velocity, -600);
+  // Без предела — как раньше: просто сумма.
+  assert.ok(Math.abs(new Spring(1).displace(-0.1).displace(-0.1).value - 0.8) < 1e-9);
 });
 
 test('пружина: долгая пауза (вкладка в фоне) не раскачивает', () => {

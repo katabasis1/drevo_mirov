@@ -46,11 +46,30 @@ const click = (cdp: Cdp, label: string, res?: string) =>
 
 const STATE = `window.drevoGame.registry.get('session').state`;
 
-/** Сколько игровых секунд прошло за ms реального времени. */
+/**
+ * Сколько игровых секунд прошло за ms реального времени. Замер — в самом кадре: слушатель
+ * PRE_STEP, подписанный после экономики (main.ts), запоминает playSeconds и Date.now() сразу
+ * после её шага. Так в замер не попадает ни долгий кадр (по performance.now() в момент
+ * замера после «+1M» выходило 0,25), ни разница между меткой кадра rAF и часами игры
+ * (по loop.time и loop.now при кадрах 300–500 мс выходило 1,43 и 1,20).
+ */
 async function pace(cdp: Cdp, ms: number): Promise<number> {
-  const a = await evaluate<[number, number]>(cdp, `[${STATE}.playSeconds, performance.now()]`);
+  await evaluate(
+    cdp,
+    `(() => { if ('__pace' in window) return; window.__pace = null;
+      window.drevoGame.events.on('prestep', () => { window.__pace = [${STATE}.playSeconds, Date.now()]; }); })()`,
+  );
+  const read = `window.__pace`;
+  // Первая пара — только из кадра, не из момента подписки.
+  await until(cdp, `window.__pace !== null`, 10_000);
+  const a = await evaluate<[number, number]>(cdp, read);
   await sleep(ms);
-  const b = await evaluate<[number, number]>(cdp, `[${STATE}.playSeconds, performance.now()]`);
+  let b = await evaluate<[number, number]>(cdp, read);
+  // Нужен хотя бы один новый кадр, иначе делить не на что.
+  for (let i = 0; i < 20 && b[1] === a[1]; i++) {
+    await sleep(200);
+    b = await evaluate<[number, number]>(cdp, read);
+  }
   return (b[0] - a[0]) / ((b[1] - a[1]) / 1000);
 }
 
@@ -106,7 +125,7 @@ async function main(): Promise<void> {
 
       // Ускорение: экономика с генераторами, затем ×1, ×10, ×100.
       await evaluate(cdp, `${STATE}.levels.svetlyachok = 10`);
-      const p1 = await pace(cdp, 1_500);
+      const p1 = await pace(cdp, 3_000);
       await click(cdp, '×10');
       const p10 = await pace(cdp, 1_500);
       await click(cdp, '×100');
@@ -114,7 +133,7 @@ async function main(): Promise<void> {
       const fps = await evaluate<number>(cdp, `window.drevoDebug.info().fps`);
       await shot(cdp, 'debug-portrait.png');
       await click(cdp, '×1');
-      const pBack = await pace(cdp, 1_000);
+      const pBack = await pace(cdp, 3_000);
       const off = await evaluate<unknown>(cdp, `window.drevoSave.offline()`);
       check('×1: игра идёт в реальном темпе', Math.abs(p1 - 1) < 0.15, p1.toFixed(2));
       check('×10: экономика в 10 раз быстрее', p10 > 8.5 && p10 < 11, p10.toFixed(2));

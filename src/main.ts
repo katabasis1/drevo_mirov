@@ -1,4 +1,5 @@
 import { AUTO, Core, Game, Scale } from 'phaser';
+import { juiceRequested, toggleJuice } from './debug/juice-scene.ts';
 import { kitRequested, toggleKit } from './debug/kit-scene.ts';
 import { debugRequested, installDebug } from './debug/panel.ts';
 import { installPlatformConsole } from './debug/platform-console.ts';
@@ -155,11 +156,14 @@ async function start(): Promise<void> {
     const saveConsole = installSaveConsole(session, opened.persistent, () => game.registry.get(REG.offline) as OfflineReport | null);
     // Отладочная панель: ?debug=1 (или drevoDebug.panel() в консоли). В релизной сборке её нет.
     const kit = (want?: boolean): boolean => toggleKit(game, want);
+    const juice = (want?: boolean): boolean => toggleJuice(game, want);
     if (warp && platformConsole) {
-      installDebug({ game, session, platform, warp, saveConsole, platformConsole, now, kit }, debugRequested());
+      installDebug({ game, session, platform, warp, saveConsole, platformConsole, now, kit, juice }, debugRequested());
     }
     // Витрина набора интерфейса (S3.1): ?kit=1 или кнопка «Витрина» в отладочной панели.
     if (kitRequested()) game.events.once(EVT.scenesReady, () => kit(true));
+    // Демо «сочности» (S3.2): ?juice=1 или кнопка «Сочность» в отладочной панели.
+    else if (juiceRequested()) game.events.once(EVT.scenesReady, () => juice(true));
   }
 }
 

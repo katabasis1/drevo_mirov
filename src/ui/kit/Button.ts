@@ -16,6 +16,7 @@ import { GestureTracker } from '../model/gesture.ts';
 import { BUTTON, MOTION, TYPE, type ButtonVariant } from '../theme.ts';
 import { UiContext } from './context.ts';
 import { ICON_SIZE, SLICE, TEX_SCALE, buttonTex, iconTex, type IconName } from './textures.ts';
+import { LABEL_MIN_SCALE, fitLabel, splitInTwo } from '../model/label-fit.ts';
 
 export interface ButtonOptions {
   w: number;
@@ -40,6 +41,8 @@ export class Button extends GameObjects.Container {
   readonly id: string;
   private bg: GameObjects.NineSlice;
   private label: GameObjects.Text;
+  /** Надпись целиком, без переноса: label.text может быть разбит на две строки. */
+  private labelText: string;
   private priceText: GameObjects.Text | null = null;
   private icon: GameObjects.Image | null = null;
   private variant: ButtonVariant;
@@ -73,6 +76,8 @@ export class Button extends GameObjects.Container {
       stroke: spec.text.stroke,
       weight: '900',
     });
+    this.label.setAlign('center').setLineSpacing(-6);
+    this.labelText = o.label;
     this.add(this.label);
     if (o.price !== undefined) {
       this.priceText = this.ui.text(0, twoLines ? o.h * 0.17 : 0, o.price, {
@@ -127,7 +132,8 @@ export class Button extends GameObjects.Container {
   }
 
   setLabel(s: string): this {
-    if (this.label.text !== s) this.label.setText(s);
+    if (this.labelText === s) return this;
+    this.labelText = s;
     this.layoutContent();
     return this;
   }
@@ -184,16 +190,40 @@ export class Button extends GameObjects.Container {
     }
   }
 
+  /**
+   * Длинная надпись (английский и немецкий длиннее русского) ужимается, а если стала бы совсем
+   * мелкой — переносится на две строки. Под ценой места на две строки нет.
+   */
+  private fitMainLabel(maxW: number, h: number): void {
+    const tx = this.label;
+    const full = this.labelText;
+    tx.setScale(1);
+    if (tx.text !== full) tx.setText(full);
+    if (!full) return;
+    const room = { w: maxW, h: this.priceText ? h * 0.42 : h - 20 };
+    const one = { w: tx.width, h: tx.height };
+    const split = this.priceText ? null : splitInTwo(full);
+    let two: { w: number; h: number } | null = null;
+    if (split && Math.min(room.w / one.w, room.h / one.h) < LABEL_MIN_SCALE) {
+      tx.setText(split);
+      two = { w: tx.width, h: tx.height };
+    }
+    const fit = fitLabel(one, two, room);
+    if (fit.lines === 1 && tx.text !== full) tx.setText(full);
+    tx.setScale(fit.scale);
+  }
+
   private layoutContent(): void {
     const { w, h } = this.o;
-    const maxW = w - 36;
-    // Длинная надпись (английский длиннее русского) ужимается, а не вылезает за плашку.
+    // Надпись не заходит на резные концы плашки: они шириной в срез nine-slice.
+    const cap = SLICE.button[0] / TEX_SCALE + 4;
+    const maxW = w - 2 * cap;
     const iconRoom = this.icon && this.priceText ? ICON_SIZE * 0.55 + 6 : 0;
-    for (const tx of [this.label, this.priceText]) {
-      if (!tx) continue;
-      const room = tx === this.priceText ? maxW - iconRoom : maxW;
-      tx.setScale(1);
-      if (tx.width > room) tx.setScale(room / tx.width);
+    this.fitMainLabel(maxW, h);
+    if (this.priceText) {
+      const room = maxW - iconRoom;
+      this.priceText.setScale(1);
+      if (this.priceText.width > room) this.priceText.setScale(room / this.priceText.width);
     }
     if (this.icon) {
       if (!this.o.label && !this.priceText) {

@@ -60,15 +60,18 @@ async function main(): Promise<void> {
     return tab;
   };
   try {
-    // 1. Сборка для Яндекса с SDK: язык en, сервер спешит на 2 ч, реклама при запуске 2 с.
+    // 1. Сборка для Яндекса с SDK: язык en, сервер спешит на 2 ч, реклама при запуске 6 с.
+    // С S3.1 игра грузит настоящие картинки, и в Computer от init до ready проходит больше 2 с:
+    // двухсекундная реклама кончалась раньше, чем проверка успевала её застать.
     {
-      const tab = await open(PROD, '?ya_lang=en&ya_offset=' + H2 + '&ya_ad=2000', { extra: { '/sdk.js': FAKE } });
+      const tab = await open(PROD, '?ya_lang=en&ya_offset=' + H2 + '&ya_ad=6000', { extra: { '/sdk.js': FAKE } });
       const cdp = tab.cdp;
       const ready = await until(cdp, `window.__ya && window.__ya.calls.some((c) => c.name === 'ready')`, 20_000);
       let calls = await evaluate<Call[]>(cdp, `window.__ya.calls`);
       check('Яндекс: SDK загружен по /sdk.js и инициализирован', names(calls).startsWith('init'), names(calls));
       check('Яндекс: LoadingAPI.ready вызван, пока идёт реклама при запуске', ready && !names(calls).includes('start'), names(calls));
-      await sleep(2_500);
+      await until(cdp, `window.__ya.calls.some((c) => c.name === 'start')`, 15_000);
+      await sleep(300);
       calls = await evaluate<Call[]>(cdp, `window.__ya.calls`);
       const n = names(calls);
       check(
@@ -107,7 +110,7 @@ async function main(): Promise<void> {
 
     // 3. Разработка, заглушка: язык из адреса, реклама при запуске, пауза, сворачивание.
     {
-      const tab = await open(DEV, '?lang=en&ad=1500', {});
+      const tab = await open(DEV, '?lang=en&ad=6000', {});
       const cdp = tab.cdp;
       await until(cdp, `window.drevoPlatform && window.drevoPlatform.status().gameplay.ready`, 20_000);
       const st = await evaluate<{ kind: string; lang: string; gameplay: { ready: boolean; platformPaused: boolean } }>(cdp, `window.drevoPlatform.status()`);
@@ -115,7 +118,7 @@ async function main(): Promise<void> {
       const pausedAtReady = st.gameplay.platformPaused;
       const gamePaused = await evaluate<boolean>(cdp, `window.drevoGame.isPaused`);
       check('заглушка: во время рекламы при запуске Phaser стоит', pausedAtReady && gamePaused, `пауза ${pausedAtReady}, Phaser ${gamePaused}`);
-      await until(cdp, `!window.drevoGame.isPaused`, 3_000);
+      await until(cdp, `!window.drevoGame.isPaused`, 10_000);
       let calls = await evaluate<string[]>(cdp, `window.drevoPlatform.calls()`);
       check('заглушка: после рекламы — ready, resume, start', calls.join(',') === 'pause,ready,resume,start', calls.join(','));
 

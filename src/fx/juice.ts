@@ -18,20 +18,22 @@ import { Num } from '../core/num.ts';
 import { color, css, type PaletteToken } from '../ui/palette.ts';
 import { FONT_UI } from '../ui/fonts.ts';
 import { TEXT_STROKE, TYPE } from '../ui/theme.ts';
-import { LAYOUT_EVENT, getLayout, textResolution } from '../ui/screen.ts';
+import { LAYOUT_EVENT, getLayout, onSceneEnd, textResolution } from '../ui/screen.ts';
 import type { Layout } from '../ui/layout.ts';
 import { ICON_SIZE, TEX_SCALE, iconTex, type IconName } from '../ui/kit/textures.ts';
 import { SPRING, Spring, type SpringConfig } from './model/spring.ts';
 import { Shake, TRAUMA } from './model/shake.ts';
 import { HITSTOP, HitStop } from './model/hitstop.ts';
 import { Pool } from './model/pool.ts';
-import { FLOAT, bezier, easeInCubicOut, floatFrame, floatJitter, planFlight, splitReward, type CoinPlan, type Pt } from './model/flight.ts';
+import { FLOAT, bezier, easeInCubicOut, floatFrame, floatJitter, floatStartY, planFlight, splitReward, type CoinPlan, type Pt } from './model/flight.ts';
 import { FX_BUDGET, RateLimiter, Vibration, coinCount, defaultJuiceSettings, particleCount, type JuiceSettings, type VibrationKind } from './model/settings.ts';
 
 export { HITSTOP, SPRING, TRAUMA };
 
 /** Слой эффектов: над окнами, под всплывающими сообщениями (DEPTH в ui/kit/context.ts). */
 export const FX_DEPTH = 2500;
+/** Наибольшее отклонение размера при пружинящем отклике (0,25 — на четверть). */
+export const PUNCH_LIMIT = 0.25;
 const TEX_DOT = 'fx-dot';
 
 // ---------------------------------------------------------------- настройки
@@ -42,6 +44,11 @@ function prefersReducedMotion(): boolean {
 
 let settings: JuiceSettings = defaultJuiceSettings(prefersReducedMotion());
 const LIVE = new Set<Juice>();
+
+/** Сколько слоёв эффектов сейчас живо (проверка: после закрытия сцены слой уходит). */
+export function liveJuiceCount(): number {
+  return LIVE.size;
+}
 
 export function juiceSettings(): Readonly<JuiceSettings> {
   return settings;
@@ -120,6 +127,8 @@ interface FloatItem {
 interface CoinItem {
   main: GameObjects.Image;
   ghosts: GameObjects.Image[];
+  /** Чей это сейчас полёт. Пул может отдать монету новому полёту — старый тогда её отпускает. */
+  owner: Flight | null;
 }
 
 interface Flight {
@@ -177,6 +186,7 @@ export class Juice {
   private flashMs = 0;
   private flashAlpha = 0;
   private applied = { x: 0, y: 0, angle: 0 };
+  private camBase: { x: number; y: number } | null = null;
   private worldScale = 1;
   private floatSeq = 0;
   private seed = 1;
@@ -200,7 +210,7 @@ export class Juice {
     this.applySettings();
     scene.events.on('update', this.update, this);
     scene.game.events.on(LAYOUT_EVENT, this.onLayout, this);
-    scene.events.once('shutdown', () => this.destroy());
+    onSceneEnd(scene, () => this.destroy());
     LIVE.add(this);
   }
 
@@ -225,13 +235,16 @@ export class Juice {
    */
   punch(obj: Scalable, amount = 0.12, cfg: SpringConfig = SPRING.tap): void {
     const it = this.springFor(obj, 'scale', cfg);
-    it.spring.displace(amount);
+    // Толчки складываются (частые касания «раскачивают» сильнее), но не больше ±PUNCH_LIMIT.
+    it.spring.displace(amount, Math.max(PUNCH_LIMIT, Math.abs(amount)));
   }
 
   /** Подпрыгнуть вверх на height логических единиц (иконка улучшения после покупки). */
   jump(obj: Scalable, height = 24, cfg: SpringConfig = SPRING.pop): void {
     const it = this.springFor(obj, 'y', cfg);
-    it.spring.kick(-height * Math.sqrt(cfg.stiffness) * 1.5);
+    const v = height * Math.sqrt(cfg.stiffness) * 1.5;
+    // Повторный прыжок в полёте добавляет скорость, но не выше полутора одиночных.
+    it.spring.kick(-v, v * 1.5);
   }
 
   private springFor(obj: Scalable, kind: 'scale' | 'y', cfg: SpringConfig): SpringItem {
@@ -339,11 +352,13 @@ export class Juice {
     }
     f.text.setText(label).setColor(css(s.fill)).setFontSize(s.size).setVisible(true).setAlpha(1).setScale(0.6);
     f.x = x + floatJitter(this.floatSeq++);
-    f.y = y;
+    f.big = style === 'crit' ? 1.2 : 1;
+    // Верх видимой области: прокрутка камеры (без тряски) плюс вырез экрана.
+    const top = (this.camBase?.y ?? this.scene.cameras.main.scrollY) + getLayout(this.scene).safeRect.y;
+    f.y = floatStartY(y, s.rise, s.size * f.big * 1.25, top);
     f.t = 0;
     f.ms = s.ms;
     f.rise = s.rise;
-    f.big = style === 'crit' ? 1.2 : 1;
     f.text.setPosition(f.x, f.y);
     this.liveFloats.add(f);
     this.stats.floats++;
@@ -380,15 +395,17 @@ export class Juice {
     const plans = planFlight(from, to, n, o.seed ?? this.seed++);
     const parts = o.total !== undefined ? splitReward(o.total, n) : plans.map(() => Num.ZERO);
     const size = o.size ?? 44;
-    const coins = plans.map(() => {
+    const flight: Flight = { plans, coins: [], parts, arrived: plans.map(() => false), t: 0, size, target: o.target ?? null, onArrive: o.onArrive ?? null, onDone: o.onDone ?? null };
+    flight.coins = plans.map(() => {
       const c = this.coins.acquire();
+      c.owner = flight;
       const tex = iconTex(o.icon ?? 'zhiva');
       const k = size / (ICON_SIZE * TEX_SCALE);
       c.main.setTexture(tex).setScale(k).setVisible(false).setAlpha(1);
       c.ghosts.forEach((g, i) => g.setTexture(tex).setScale(k * (0.8 - i * 0.2)).setVisible(false));
       return c;
     });
-    this.flights.push({ plans, coins, parts, arrived: plans.map(() => false), t: 0, size, target: o.target ?? null, onArrive: o.onArrive ?? null, onDone: o.onDone ?? null });
+    this.flights.push(flight);
     this.stats.coinsLaunched += n;
     return n;
   }
@@ -403,10 +420,11 @@ export class Juice {
         .setBlendMode('ADD')
         .setVisible(false),
     );
-    return { main, ghosts };
+    return { main, ghosts, owner: null };
   }
 
   private hideCoin(c: CoinItem): void {
+    c.owner = null;
     c.main.setVisible(false);
     for (const g of c.ghosts) g.setVisible(false);
   }
@@ -467,8 +485,10 @@ export class Juice {
       fl.plans.forEach((p, i) => {
         const c = fl.coins[i];
         if (fl.arrived[i] || !c) return;
-        // Монету мог забрать пул для нового полёта: тогда она считается прилетевшей.
-        if (!this.coins.isUsed(c)) {
+        // Монету мог забрать пул для нового полёта: тогда она считается прилетевшей
+        // (доля награды всё равно отдаётся — сумма сходится), а двигает её новый владелец.
+        if (c.owner !== fl) {
+          fl.coins[i] = null;
           this.arrive(fl, i);
           return;
         }
@@ -521,17 +541,32 @@ export class Juice {
     if (this.flashT >= 1) r.setVisible(false);
   }
 
+  /**
+   * Тряска двигает камеру от «места покоя» camBase, а не прибавками к scroll: сотни прибавок
+   * с плавающей точкой оставляли камеру не ровно в нуле (1e-15 вместо 0). Место покоя
+   * запоминается в начале тряски; если камеру сдвинул кто-то ещё (прокрутка мира), тряска
+   * переезжает на новое место. В конце камера встаёт ровно в camBase.
+   */
   private stepShake(sec: number): void {
     const cam = this.scene.cameras.main;
     const o = this.shakeModel.step(sec);
-    cam.scrollX += o.x - this.applied.x;
-    cam.scrollY += o.y - this.applied.y;
+    const moving = o.x !== 0 || o.y !== 0;
+    let base = this.camBase;
+    if (!base) {
+      if (!moving) return;
+      base = { x: cam.scrollX, y: cam.scrollY };
+    } else if (cam.scrollX !== base.x + this.applied.x || cam.scrollY !== base.y + this.applied.y) {
+      base = { x: cam.scrollX - this.applied.x, y: cam.scrollY - this.applied.y };
+    }
+    cam.setScroll(base.x + o.x, base.y + o.y);
     this.applied = o;
+    this.camBase = moving ? base : null;
   }
 
   private onLayout(l: Layout): void {
     // fitCamera только что поставил камеру заново: наше смещение больше не приложено.
     this.applied = { x: 0, y: 0, angle: 0 };
+    this.camBase = null;
     this.flashRect?.setSize(l.width, l.height);
     const r = textResolution(l);
     this.floats.forEachActive((f) => f.text.setResolution(r));
@@ -546,6 +581,12 @@ export class Juice {
     LIVE.delete(this);
     this.scene.events.off('update', this.update, this);
     this.scene.game.events.off(LAYOUT_EVENT, this.onLayout, this);
-    JUICES.delete(this.scene);
+    // Полёты и числа держат объекты сцены и колбэки демо: после закрытия они не нужны.
+    this.flights = [];
+    this.springs = [];
+    this.liveFloats.clear();
+    this.emitters.clear();
+    this.flashRect = null;
+    if (JUICES.get(this.scene) === this) JUICES.delete(this.scene);
   }
 }

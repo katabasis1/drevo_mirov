@@ -4,8 +4,10 @@
  * и platform-check.ts (платформа).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { connect as tcpConnect } from 'node:net';
 import { dirname, extname, join } from 'node:path';
 
 const MIME: Record<string, string> = {
@@ -60,34 +62,172 @@ export interface Cdp {
   readonly logs: string[];
 }
 
-/** Минимальный клиент DevTools Protocol на встроенном WebSocket (Node 22+). */
-export async function connect(wsUrl: string): Promise<Cdp> {
-  const ws = new WebSocket(wsUrl);
-  await new Promise<void>((ok, fail) => {
-    ws.addEventListener('open', () => ok());
-    ws.addEventListener('error', () => fail(new Error(`Нет связи с ${wsUrl}`)));
+/**
+ * WebSocket поверх TCP, без сжатия — только то, что нужно для DevTools: текст, продолжение,
+ * ping и close. Встроенный WebSocket Node (undici) договаривается с Chromium о permessage-deflate
+ * и рвёт связь на сообщении больше 4 МБ после распаковки (жёсткий предел undici, не настраивается).
+ * Снимок игры 2560×1440 с настоящими картинками — около 9 МБ: связь закрывалась с кодом 1006,
+ * ответ не приходил, и проверка висела без конца (найдено на S3.2 в i18n-check).
+ */
+function openSocket(wsUrl: string, onText: (text: string) => void, onClose: () => void): Promise<{ send(text: string): void; close(): void }> {
+  const u = new URL(wsUrl);
+  return new Promise((ok, fail) => {
+    const sock = tcpConnect(Number(u.port), u.hostname);
+    sock.setNoDelay(true);
+    let upgraded = false;
+    let chunks: Buffer[] = [];
+    let have = 0;
+    let need = 1;
+    let parts: Buffer[] = [];
+
+    const frame = (op: number, payload: Buffer): void => {
+      if (sock.destroyed) return;
+      const len = payload.length;
+      const head = Buffer.alloc(len < 126 ? 2 : len < 65536 ? 4 : 10);
+      head[0] = 0x80 | op;
+      if (len < 126) head[1] = 0x80 | len;
+      else if (len < 65536) {
+        head[1] = 0x80 | 126;
+        head.writeUInt16BE(len, 2);
+      } else {
+        head[1] = 0x80 | 127;
+        head.writeBigUInt64BE(BigInt(len), 2);
+      }
+      // Кадры клиента обязаны быть замаскированы (RFC 6455, 5.3).
+      const mask = randomBytes(4);
+      const body = Buffer.allocUnsafe(len);
+      for (let i = 0; i < len; i++) body[i] = payload[i]! ^ mask[i & 3]!;
+      sock.write(Buffer.concat([head, mask, body]));
+    };
+    const api = {
+      send: (text: string): void => frame(0x1, Buffer.from(text, 'utf8')),
+      close: (): void => {
+        frame(0x8, Buffer.alloc(0));
+        sock.end();
+      },
+    };
+
+    /** Разобрать buf: сколько байт съедено и сколько ещё нужно сверх остатка для следующего шага. */
+    const parse = (buf: Buffer): { used: number; more: number } => {
+      let at = 0;
+      if (!upgraded) {
+        const end = buf.indexOf('\r\n\r\n');
+        if (end < 0) return { used: 0, more: 1 };
+        const head = buf.subarray(0, end).toString('latin1');
+        if (!head.startsWith('HTTP/1.1 101')) {
+          sock.destroy();
+          fail(new Error(`Нет связи с ${wsUrl}: ${head.split('\r\n')[0]}`));
+          return { used: buf.length, more: 1 };
+        }
+        upgraded = true;
+        ok(api);
+        at = end + 4;
+      }
+      for (;;) {
+        const rest = buf.length - at;
+        if (rest < 2) return { used: at, more: 2 - rest };
+        const fin = (buf[at]! & 0x80) !== 0;
+        const op = buf[at]! & 0x0f;
+        let len = buf[at + 1]! & 0x7f;
+        let off = 2;
+        if (len === 126) {
+          if (rest < 4) return { used: at, more: 4 - rest };
+          len = buf.readUInt16BE(at + 2);
+          off = 4;
+        } else if (len === 127) {
+          if (rest < 10) return { used: at, more: 10 - rest };
+          len = Number(buf.readBigUInt64BE(at + 2));
+          off = 10;
+        }
+        if (rest < off + len) return { used: at, more: off + len - rest };
+        const payload = buf.subarray(at + off, at + off + len);
+        at += off + len;
+        if (op === 0x1 || op === 0x0) {
+          parts.push(payload);
+          if (fin) {
+            const text = Buffer.concat(parts).toString('utf8');
+            parts = [];
+            onText(text);
+          }
+        } else if (op === 0x9) frame(0xa, payload);
+        else if (op === 0x8) sock.end();
+      }
+    };
+
+    sock.on('connect', () => {
+      const key = randomBytes(16).toString('base64');
+      sock.write(
+        `GET ${u.pathname}${u.search} HTTP/1.1\r\nHost: ${u.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+          `Sec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+      );
+    });
+    sock.on('data', (chunk: Buffer) => {
+      // Склеиваем, только когда пришло всё нужное: снимок в 9 МБ идёт сотнями кусков,
+      // и склейка на каждом куске копировала бы мегабайты сотни раз.
+      chunks.push(chunk);
+      have += chunk.length;
+      if (have < need) return;
+      const buf = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, have);
+      const { used, more } = parse(buf);
+      const tail = buf.length - used;
+      chunks = tail > 0 ? [buf.subarray(used)] : [];
+      have = tail;
+      need = tail + more;
+    });
+    sock.on('error', (e) => {
+      if (!upgraded) fail(new Error(`Нет связи с ${wsUrl}: ${e.message}`));
+    });
+    sock.on('close', onClose);
   });
+}
+
+/** Сколько ждать ответа на одну команду DevTools. Без предела проверка при сбое висела бы без конца. */
+const SEND_TIMEOUT_MS = 90_000;
+
+/** Минимальный клиент DevTools Protocol на своём WebSocket (см. openSocket). */
+export async function connect(wsUrl: string): Promise<Cdp> {
   let seq = 0;
   const pending = new Map<number, (m: Record<string, unknown>) => void>();
   const logs: string[] = [];
-  ws.addEventListener('message', (ev: MessageEvent<string>) => {
-    const m = JSON.parse(ev.data) as { id?: number; method?: string; params?: Record<string, any>; result?: Record<string, unknown>; error?: { message: string } };
-    if (m.id !== undefined) {
-      pending.get(m.id)?.(m.error ? { error: m.error.message } : (m.result ?? {}));
-      pending.delete(m.id);
-    } else if (m.method === 'Runtime.exceptionThrown') {
-      const d = m.params?.exceptionDetails;
-      logs.push(`исключение: ${d?.exception?.description ?? d?.text}`);
-    } else if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params?.type)) {
-      logs.push(`${m.params?.type}: ${(m.params?.args ?? []).map((a: { value?: unknown; description?: string }) => a.value ?? a.description).join(' ')}`);
-    }
-  });
+  let closed = false;
+  const ws = await openSocket(
+    wsUrl,
+    (data) => {
+      const m = JSON.parse(data) as { id?: number; method?: string; params?: Record<string, any>; result?: Record<string, unknown>; error?: { message: string } };
+      if (m.id !== undefined) {
+        pending.get(m.id)?.(m.error ? { error: m.error.message } : (m.result ?? {}));
+        pending.delete(m.id);
+      } else if (m.method === 'Runtime.exceptionThrown') {
+        const d = m.params?.exceptionDetails;
+        logs.push(`исключение: ${d?.exception?.description ?? d?.text}`);
+      } else if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params?.type)) {
+        logs.push(`${m.params?.type}: ${(m.params?.args ?? []).map((a: { value?: unknown; description?: string }) => a.value ?? a.description).join(' ')}`);
+      }
+    },
+    () => {
+      // Связь оборвалась: ждущим командам отвечаем ошибкой, а не тишиной.
+      closed = true;
+      for (const done of pending.values()) done({ error: 'связь с браузером закрыта' });
+      pending.clear();
+    },
+  );
   return {
     logs,
     send: (method, params = {}) =>
       new Promise((ok) => {
+        if (closed) {
+          ok({ error: 'связь с браузером закрыта' });
+          return;
+        }
         const id = ++seq;
-        pending.set(id, ok);
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          ok({ error: `${method}: нет ответа за ${SEND_TIMEOUT_MS / 1000} с` });
+        }, SEND_TIMEOUT_MS);
+        pending.set(id, (m) => {
+          clearTimeout(timer);
+          ok(m);
+        });
         ws.send(JSON.stringify({ id, method, params }));
       }),
     close: () => ws.close(),

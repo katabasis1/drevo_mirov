@@ -42,15 +42,21 @@ export class Spring {
     this.target = value;
   }
 
-  /** Толчок: добавить скорость (единиц в секунду). */
-  kick(velocity: number): this {
-    this.velocity += velocity;
+  /**
+   * Толчок: добавить скорость (единиц в секунду). limit — предел скорости по модулю:
+   * 30 касаний за кадр не должны подбрасывать иконку за край экрана.
+   */
+  kick(velocity: number, limit = Infinity): this {
+    this.velocity = clamp(this.velocity + velocity, limit);
     return this;
   }
 
-  /** Сдвинуть значение мгновенно (например, сжать до 0,9 и отпустить к 1). */
-  displace(delta: number): this {
-    this.value += delta;
+  /**
+   * Сдвинуть значение мгновенно (например, сжать до 0,9 и отпустить к 1). limit — предел
+   * отклонения от цели по модулю: частые толчки складываются, но не дальше него.
+   */
+  displace(delta: number, limit = Infinity): this {
+    this.value = this.target + clamp(this.value - this.target + delta, limit);
     return this;
   }
 
@@ -75,4 +81,8 @@ export class Spring {
     }
     return this.value;
   }
+}
+
+function clamp(v: number, limit: number): number {
+  return Math.max(-limit, Math.min(limit, v));
 }
