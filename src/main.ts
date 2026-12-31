@@ -1,4 +1,5 @@
 import { AUTO, Core, Game, Scale } from 'phaser';
+import { debugRequested, installDebug } from './debug/panel.ts';
 import { installPlatformConsole } from './debug/platform-console.ts';
 import { installSaveConsole } from './debug/save-console.ts';
 import { openBrowserStorage } from './platform/browser-storage.ts';
@@ -6,6 +7,7 @@ import { now } from './platform/clock.ts';
 import { createPlatform } from './platform/index.ts';
 import { EconomyLoop } from './core/loop.ts';
 import type { OfflineReport } from './core/offline.ts';
+import { TimeWarp } from './core/timewarp.ts';
 import { onPageHide } from './platform/lifecycle.ts';
 import { SaveSession } from './save/session.ts';
 import { BootScene } from './scenes/BootScene.ts';
@@ -28,7 +30,7 @@ async function start(): Promise<void> {
   // Платформа — первой: от неё часы (серверное время Яндекса) и язык. Сохранения и доход
   // в отсутствие считаются уже по её часам.
   const platform = await createPlatform();
-  if (__DEV__) installPlatformConsole(platform);
+  const platformConsole = __DEV__ ? installPlatformConsole(platform) : null;
 
   const opened = openBrowserStorage();
   const session = new SaveSession(opened.storage, now, {
@@ -43,6 +45,8 @@ async function start(): Promise<void> {
   }
   // Экономика идёт по часам: первый update сразу начисляет доход за время, пока игры не было.
   const loop = new EconomyLoop(session.state);
+  // Ускорение ×10/×100 из отладочной панели (S2.8). В релизе null — и вызовов нет.
+  const warp = __DEV__ ? new TimeWarp() : null;
   const startup = loop.update(now()).offline;
   // Перед записью при уходе досчитываем до «сейчас», чтобы lastTickAt в сохранении был точным.
   onPageHide((reason) => {
@@ -99,6 +103,7 @@ async function start(): Promise<void> {
   };
   platform.onPause((p) => {
     paused = p;
+    warp?.skip();
     if (p) {
       loop.settle(now());
       session.flush('pause');
@@ -109,7 +114,10 @@ async function start(): Promise<void> {
   // Экономика — до сцен (PRE_STEP), автосохранение раз в 10 с — после (POST_STEP).
   // Свёрнутая вкладка цикл останавливает: при возвращении первый update начислит доход в отсутствие.
   game.events.on(Core.Events.PRE_STEP, () => {
-    if (!paused) reportOffline(loop.update(now()).offline);
+    if (paused) return;
+    const t = now();
+    warp?.advance(session.state, t, (at) => reportOffline(loop.update(at).offline));
+    reportOffline(loop.update(t).offline);
   });
   game.events.on(Core.Events.POST_STEP, () => session.update());
 
@@ -131,7 +139,11 @@ async function start(): Promise<void> {
 
   if (__DEV__) {
     (window as unknown as { drevoGame: Game }).drevoGame = game;
-    installSaveConsole(session, opened.persistent, () => game.registry.get(REG.offline) as OfflineReport | null);
+    const saveConsole = installSaveConsole(session, opened.persistent, () => game.registry.get(REG.offline) as OfflineReport | null);
+    // Отладочная панель: ?debug=1 (или drevoDebug.panel() в консоли). В релизной сборке её нет.
+    if (warp && platformConsole) {
+      installDebug({ game, session, platform, warp, saveConsole, platformConsole, now }, debugRequested());
+    }
   }
 }
 

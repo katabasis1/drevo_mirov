@@ -23,6 +23,7 @@
     "shots": "vite build --mode development && node tools/shots/shoot.ts",
     "save-check": "vite build --mode development && node tools/shots/save-check.ts",
     "platform-check": "node tools/shots/platform-check.ts",
+    "debug-check": "node tools/shots/debug-check.ts",
     "deps:offline": "node tools/deps/install-offline.ts /files/pod/game/deps ."
   },
   "dependencies": {
