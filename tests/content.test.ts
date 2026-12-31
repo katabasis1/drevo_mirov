@@ -184,7 +184,7 @@ test('у каждого объекта есть русский текст, ли�
   for (const key of expected) {
     assert.ok(typeof RU[key] === 'string' && RU[key]!.trim().length > 0, `нет текста ${key}`);
   }
-  // Пока в ru.ts только тексты данных; интерфейсные ключи (ui.*) появятся в S2.9 и сюда не попадают.
+  // Интерфейсные ключи (ui.*) — не из данных; их полноту проверяет tests/i18n.test.ts.
   for (const key of Object.keys(RU)) {
     if (!key.startsWith('ui.')) assert.ok(expected.has(key), `лишний ключ ${key}`);
   }

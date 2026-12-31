@@ -4,6 +4,8 @@ import { installPlatformConsole } from './debug/platform-console.ts';
 import { installSaveConsole } from './debug/save-console.ts';
 import { openBrowserStorage } from './platform/browser-storage.ts';
 import { now } from './platform/clock.ts';
+import { setLocale, t } from './i18n/index.ts';
+import { loadFonts } from './ui/fonts.ts';
 import { createPlatform } from './platform/index.ts';
 import { EconomyLoop } from './core/loop.ts';
 import type { OfflineReport } from './core/offline.ts';
@@ -29,7 +31,17 @@ async function start(): Promise<void> {
 
   // Платформа — первой: от неё часы (серверное время Яндекса) и язык. Сохранения и доход
   // в отсутствие считаются уже по её часам.
+  // Шрифты грузятся параллельно с платформой; ждём их перед созданием сцен (S2.9).
+  const fonts = loadFonts();
   const platform = await createPlatform();
+  // Язык — до создания сцен: уже нарисованные тексты сами не переводятся (S2.9).
+  setLocale(platform.lang);
+  document.documentElement.lang = platform.lang;
+  document.title = t('ui.game.title');
+  const fontsResult = await fonts;
+  if (fontsResult.failed.length || fontsResult.timedOut) {
+    console.warn(`[drevo] шрифты: не загружены ${fontsResult.failed.join(', ') || '—'}${fontsResult.timedOut ? ', время вышло' : ''}; работают запасные`);
+  }
   const platformConsole = __DEV__ ? installPlatformConsole(platform) : null;
 
   const opened = openBrowserStorage();
