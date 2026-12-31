@@ -19,7 +19,7 @@ import { color, css } from '../ui/palette.ts';
 import { onLayout, sharpenTexts } from '../ui/screen.ts';
 import { TOUCH_MIN, TYPE } from '../ui/theme.ts';
 import { EVT, SCENE } from './keys.ts';
-import { getSession } from './session.ts';
+import { getSession, getSound } from './session.ts';
 
 /** Счётчики верхней плашки — как в макете главного экрана. */
 const TOP_RES: readonly { res: string; icon: IconName }[] = [
@@ -386,6 +386,8 @@ export class UIScene extends Scene {
   private buy(item: Item): void {
     const s = this.state;
     const r = item.kind === 'gen' ? buyGenerator(s, item.def.id, this.mode) : buyUpgrade(s, item.def.id, this.mode === 'max' ? 1 : 1);
+    if (r.ok) getSound(this)?.play('buy');
+    else if (r.why === 'money') getSound(this)?.play('deny');
     if (!r.ok && r.why === 'money') this.toasts.push({ text: t('ui.nomoney', { res: t(`res.${item.def.price.res}.name`) }), kind: 'warn', key: 'nomoney' });
     this.nextCheck = 0;
   }

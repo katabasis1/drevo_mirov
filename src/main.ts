@@ -1,9 +1,11 @@
 import { AUTO, Core, Game, Scale } from 'phaser';
+import { createSound } from './audio/browser.ts';
 import { juiceRequested, toggleJuice } from './debug/juice-scene.ts';
 import { kitRequested, toggleKit } from './debug/kit-scene.ts';
 import { debugRequested, installDebug } from './debug/panel.ts';
 import { installPlatformConsole } from './debug/platform-console.ts';
 import { installSaveConsole } from './debug/save-console.ts';
+import { installSoundConsole } from './debug/sound-console.ts';
 import { openBrowserStorage } from './platform/browser-storage.ts';
 import { now } from './platform/clock.ts';
 import { setLocale, t } from './i18n/index.ts';
@@ -68,6 +70,11 @@ async function start(): Promise<void> {
     session.flush(reason);
   });
 
+  // Звук (S3.3): контекст появится с первым касанием, а тема «Сердце» рендерится уже сейчас
+  // (в отдельном потоке) — к первому касанию она готова.
+  const sound = createSound({ verbose: __DEV__ });
+  sound.music('heart');
+
   const first = computeLayout(readViewport(parent));
 
   // Scale.NONE + zoom = 1 / плотность: холст в пикселях устройства, на странице — в CSS-пикселях.
@@ -86,6 +93,8 @@ async function start(): Promise<void> {
       antialias: true,
       powerPreference: 'high-performance',
     },
+    // Звук ведёт свой движок (src/audio): второй AudioContext от Phaser не нужен.
+    audio: { noAudio: true },
     callbacks: {
       postBoot: (g) => applyLayout(g, first),
     },
@@ -96,6 +105,7 @@ async function start(): Promise<void> {
   game.registry.set(REG.session, session);
   game.registry.set(REG.loop, loop);
   game.registry.set(REG.offline, null);
+  game.registry.set(REG.sound, sound);
   const reportOffline = (rep: OfflineReport | null): void => {
     if (!rep) return;
     if (__DEV__ && (rep.creditedSeconds > 0 || rep.clock !== 'ok')) console.info('Доход в отсутствие', rep);
@@ -111,10 +121,11 @@ async function start(): Promise<void> {
   let paused = platform.status().gameplay.platformPaused;
   let scenesReady = false;
   const applyPause = (): void => {
-    if (game.sound) game.sound.mute = paused;
+    sound.setMuted('pause', paused);
     if (paused && scenesReady) game.pause();
     else game.resume();
   };
+  sound.setMuted('pause', paused);
   platform.onPause((p) => {
     paused = p;
     warp?.skip();
@@ -133,7 +144,10 @@ async function start(): Promise<void> {
     warp?.advance(session.state, at, (step) => reportOffline(loop.update(step).offline));
     reportOffline(loop.update(at).offline);
   });
-  game.events.on(Core.Events.POST_STEP, () => session.update());
+  game.events.on(Core.Events.POST_STEP, () => {
+    session.update();
+    sound.pump();
+  });
 
   // Game Ready — после первого кадра с готовыми сценами: экрана загрузки уже не видно.
   game.events.once(EVT.scenesReady, () => {
@@ -157,8 +171,9 @@ async function start(): Promise<void> {
     // Отладочная панель: ?debug=1 (или drevoDebug.panel() в консоли). В релизной сборке её нет.
     const kit = (want?: boolean): boolean => toggleKit(game, want);
     const juice = (want?: boolean): boolean => toggleJuice(game, want);
+    const soundConsole = installSoundConsole(sound);
     if (warp && platformConsole) {
-      installDebug({ game, session, platform, warp, saveConsole, platformConsole, now, kit, juice }, debugRequested());
+      installDebug({ game, session, platform, warp, saveConsole, platformConsole, soundConsole, now, kit, juice }, debugRequested());
     }
     // Витрина набора интерфейса (S3.1): ?kit=1 или кнопка «Витрина» в отладочной панели.
     if (kitRequested()) game.events.once(EVT.scenesReady, () => kit(true));

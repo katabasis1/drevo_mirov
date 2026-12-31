@@ -11,7 +11,7 @@ import type { Layout } from '../ui/layout.ts';
 import { color, css } from '../ui/palette.ts';
 import { onLayout, sharpenTexts } from '../ui/screen.ts';
 import { SCENE } from './keys.ts';
-import { getSession } from './session.ts';
+import { getSession, getSound } from './session.ts';
 
 /** Ключи рисованных ассетов мира (src/art/manifest.ts → ART.world). */
 const W = {
@@ -290,6 +290,7 @@ export class WorldScene extends Scene {
   private tapHeart(x: number, y: number): void {
     const s = this.state;
     const v = tap(s, s.lastTickAt);
+    getSound(this)?.play('tap');
     const u = 1 / this.k;
     const jx = x + (Math.random() - 0.5) * 220;
     const txt = this.label(jx, y, `+${formatNum(v, { locale: getLocale() })}`, 40 * u, false).setColor(css('zhiva-300'));
@@ -312,6 +313,7 @@ export class WorldScene extends Scene {
 
   private grow(target: GameObjects.Image): void {
     const r = growTier(this.state, this.state.lastTickAt);
+    getSound(this)?.play(r.ok ? 'tier' : 'deny');
     if (r.ok) return; // tick перестроит Древо
     this.tweens.add({ targets: target, angle: { from: -6, to: 6 }, duration: 60, yoyo: true, repeat: 2, onComplete: () => target.setAngle(0) });
   }

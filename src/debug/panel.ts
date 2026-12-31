@@ -8,7 +8,8 @@
  *
  * Что умеет: FPS и длина кадра; ускорение ×1/×10/×100 и пропуск времени (core/timewarp.ts);
  * начисление валют; ярус +1; запись, экспорт, импорт и сброс сохранения (drevoSave);
- * статус платформы и пауза заглушки (drevoPlatform).
+ * статус платформы и пауза заглушки (drevoPlatform); звук: состояние, эффекты и музыка
+ * вкл/выкл, смена темы, проба (drevoSound).
  *
  * В консоли: drevoDebug.speed(n), drevoDebug.grant('zhiva', 1e6), drevoDebug.tier(),
  * drevoDebug.panel(true/false), drevoDebug.kit(), drevoDebug.juice(), drevoDebug.info().
@@ -27,6 +28,7 @@ import { css } from '../ui/palette.ts';
 import { FrameMeter } from './frame-meter.ts';
 import type { PlatformConsole } from './platform-console.ts';
 import type { SaveConsole } from './save-console.ts';
+import type { SoundConsole } from './sound-console.ts';
 
 export interface DebugDeps {
   game: Game;
@@ -35,6 +37,8 @@ export interface DebugDeps {
   warp: TimeWarp;
   saveConsole: SaveConsole;
   platformConsole: PlatformConsole;
+  /** Звук (S3.3); без него раздела «Звук» нет. */
+  soundConsole?: SoundConsole;
   now: () => number;
   /** Открыть/закрыть витрину интерфейса (S3.1). */
   kit?: (want?: boolean) => boolean;
@@ -231,6 +235,12 @@ export function installDebug(d: DebugDeps, show: boolean): DebugConsole {
     );
     const saveInfo = el('span', { class: 'i' });
 
+    // Звук
+    const snd = d.soundConsole;
+    const soundInfo = el('span', { class: 'i' });
+    const sfxBtn = snd ? button('Эффекты', () => snd.set({ sound: !snd.status().settings.sound })) : null;
+    const musicBtn = snd ? button('Музыка', () => snd.set({ music: !snd.status().settings.music })) : null;
+
     // Платформа
     const platInfo = el('span', { class: 'i' });
     const mockOnly = platform.kind === 'mock';
@@ -281,6 +291,26 @@ export function installDebug(d: DebugDeps, show: boolean): DebugConsole {
       ),
       area,
       el('div', { class: 'row' }, saveInfo),
+      snd && sfxBtn && musicBtn
+        ? el(
+            'div',
+            {},
+            el('div', { class: 'sec' }, 'Звук'),
+            el('div', { class: 'row' }, soundInfo),
+            el(
+              'div',
+              { class: 'row' },
+              sfxBtn,
+              musicBtn,
+              button('Тема', () => {
+                const next = snd.status().music.wanted === 'heart' ? 'dusk' : 'heart';
+                snd.music(next);
+                say(`Тема: ${next}`);
+              }),
+              button('Проба', () => say(snd.play('reward') === null ? 'Тишина: ' + (snd.status().reasons.join(', ') || 'эффекты выключены') : 'Играет «награда»')),
+            ),
+          )
+        : '',
       el('div', { class: 'sec' }, 'Платформа'),
       el('div', { class: 'row' }, platInfo),
       mockOnly
@@ -311,6 +341,17 @@ export function installDebug(d: DebugDeps, show: boolean): DebugConsole {
         (last === null ? 'Ещё не записано' : `Записано ${Math.max(0, Math.round((d.now() - last) / 1000))} с назад`) +
         (res && !res.ok ? ` · ошибка: ${res.reason}` : '') +
         (session.store.blocked ? ' · заблокировано (новая версия)' : '');
+      if (snd && sfxBtn && musicBtn) {
+        const a = snd.status();
+        sfxBtn.classList.toggle('on', a.settings.sound);
+        musicBtn.classList.toggle('on', a.settings.music);
+        const tracks = a.music.tracks.map((x) => `${x.id} ${Math.round(x.gain * 100)}%${x.rising ? '↑' : '↓'}`).join(', ');
+        soundInfo.textContent =
+          `${a.context} · ${a.silent ? `тишина (${a.reasons.join(', ')})` : 'звучит'} · голосов ${a.voices} · сыграно ${a.played}` +
+          ` · музыка: ${tracks || '—'}` +
+          (a.music.loading.length ? ` · рендер ${a.music.loading.join(', ')}` : '') +
+          (a.errors ? ` · ошибок ${a.errors}` : '');
+      }
       const s = platform.status();
       const g = s.gameplay;
       platInfo.textContent =

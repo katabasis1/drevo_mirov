@@ -25,6 +25,7 @@ import { css } from '../ui/palette.ts';
 import { onLayout } from '../ui/screen.ts';
 import { TOUCH_MIN, TYPE } from '../ui/theme.ts';
 import { SCENE } from '../scenes/keys.ts';
+import { getSound } from '../scenes/session.ts';
 import { toggleKit } from './kit-scene.ts';
 
 export const JUICE_SCENE = 'JuiceDemo';
@@ -378,6 +379,7 @@ export class JuiceScene extends Scene {
         j.burst(h.x, h.y, 'buy');
         j.popNumber(h.x, h.y - 120, 'ур. +1', 'plain');
         j.vibrate('buy');
+        getSound(this)?.play('buy');
         break;
       }
       case 'reward': {
@@ -385,13 +387,18 @@ export class JuiceScene extends Scene {
         j.burst(h.x, h.y, 'reward');
         j.flash('gold-300', 220, 0.18);
         j.popNumber(h.x, h.y - 130, `+${formatNum(REWARD, { locale: getLocale() })}`, 'zhiva');
+        getSound(this)?.play('reward');
         const to = this.counterPoint();
         j.flyCoins(h, to, {
           count: 10,
           total: REWARD,
           icon: 'zhiva',
           target: this.counter,
-          onArrive: (part) => this.setZhiva(this.zhiva.add(part)),
+          onArrive: (part) => {
+            this.setZhiva(this.zhiva.add(part));
+            // Звон на каждую монету; слишком частые гасит ограничитель (minGapMs).
+            getSound(this)?.play('coin');
+          },
           onDone: () => {
             this.flightsDone++;
             j.vibrate('buy');
@@ -408,6 +415,8 @@ export class JuiceScene extends Scene {
         j.burst(h.x, h.y, 'tap', 1.5);
         j.popNumber(h.x, h.y - 120, 'Удар!', 'crit');
         j.vibrate('hit');
+        getSound(this)?.play('hit');
+        getSound(this)?.play('crack', { delayMs: 40 });
         break;
       case 'deny':
         // Не хватает: сжатие, тусклые пылинки, красная подпись, двойная вибрация. Без вспышки и тряски.
@@ -415,6 +424,7 @@ export class JuiceScene extends Scene {
         j.burst(h.x, h.y, 'deny');
         j.popNumber(h.x, h.y - 110, 'Не хватает Живы', 'deny');
         j.vibrate('deny');
+        getSound(this)?.play('deny');
         break;
       case 'tier':
         // Рост яруса: замедление, тёплая вспышка Живы, сильная тряска, прыжок и салют.
@@ -425,6 +435,8 @@ export class JuiceScene extends Scene {
         j.burst(h.x, h.y, 'reward', 1.5);
         j.popNumber(h.x, h.y - 150, 'Новый ярус!', 'crit');
         j.vibrate('tier');
+        // Фанфары приглушают музыку (DUCK) — это решает модель эффекта.
+        getSound(this)?.play('tier');
         break;
       case 'burst30':
         // 30 касаний за кадр: пул не растёт, старые числа гаснут раньше.
@@ -446,6 +458,7 @@ export class JuiceScene extends Scene {
     j.burst(x, y, 'tap', crit ? 1.6 : 1);
     j.popNumber(x, y - 30, `+${formatNum(gain, { locale: getLocale() })}`, crit ? 'crit' : 'zhiva');
     j.vibrate(crit ? 'hit' : 'tap');
+    getSound(this)?.play(crit ? 'tapCrit' : 'tap');
     if (crit) {
       j.shake(TRAUMA.light);
       j.hitstop(HITSTOP.crit);

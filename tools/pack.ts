@@ -1,6 +1,6 @@
 /**
  * Упаковка проекта.
- *   node tools/pack.ts src     → out/drevo-mirov-src.zip     (исходники без node_modules, dist, out, .git)
+ *   node tools/pack.ts src     → out/drevo-mirov-src.zip     (исходники без node_modules, dist, out, .git, art/, game/)
  *   node tools/pack.ts yandex  → out/drevo-mirov-yandex.zip  (содержимое dist/, index.html в корне архива)
  */
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -9,10 +9,14 @@ import { createZip, type ZipEntry } from './zip.ts';
 
 const ROOT = process.cwd();
 const SKIP = new Set(['node_modules', 'dist', 'out', '.git', '.vite', '.DS_Store']);
+// Только в корне проекта: art/ (картинки-исходники, ~30 МБ) лежит в поде в art/ и в GitHub,
+// game/ — старая копия архива из пода. В архив исходников они не идут, иначе каждый снимок
+// весит 32 МБ вместо 3.
+const SKIP_ROOT = new Set(['art', 'game']);
 
 function walk(dir: string, base: string, out: ZipEntry[]): void {
   for (const name of readdirSync(dir).toSorted()) {
-    if (SKIP.has(name)) continue;
+    if (SKIP.has(name) || (dir === base && SKIP_ROOT.has(name))) continue;
     const full = join(dir, name);
     const st = statSync(full);
     if (st.isDirectory()) walk(full, base, out);

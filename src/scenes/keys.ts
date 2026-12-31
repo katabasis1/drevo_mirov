@@ -16,6 +16,8 @@ export const REG = {
   offline: 'offline',
   /** Platform: Яндекс Игры или заглушка (src/platform). */
   platform: 'platform',
+  /** SoundEngine (src/audio): эффекты и музыка. Сцены берут его через getSound(). */
+  sound: 'sound',
 } as const;
 
 /** События game.events. */

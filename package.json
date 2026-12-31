@@ -29,7 +29,8 @@
     "lint:texts": "node tools/texts/lint-texts.ts",
     "kit-check": "node tools/shots/kit-check.ts",
     "save": "node tools/save-pod.ts",
-    "juice-check": "node tools/shots/juice-check.ts"
+    "juice-check": "node tools/shots/juice-check.ts",
+    "sound-check": "node tools/shots/sound-check.ts"
   },
   "dependencies": {
     "@fontsource/nunito": "^5.2.0",
