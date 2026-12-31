@@ -95,6 +95,15 @@ export interface KitProbe {
 
 type Box = { x: number; y: number; w: number; h: number };
 
+/** Строка списка улучшений. */
+interface Row {
+  b: Button;
+  u: Upgrade;
+  bar: ProgressBar;
+  lvl: GameObjects.Text;
+  fitName: () => void;
+}
+
 export class KitScene extends Scene {
   private ui!: UiContext;
   private built: GameObjects.GameObject[] = [];
@@ -106,7 +115,7 @@ export class KitScene extends Scene {
   private tabs: TabBar | null = null;
   private zhiva = 2500;
   private zhivaCounter: Counter | null = null;
-  private buyButtons: { b: Button; u: Upgrade; bar: ProgressBar; lvl: GameObjects.Text }[] = [];
+  private buyButtons: Row[] = [];
   private upgrades: Upgrade[] = [];
   private tab = 'upgrades';
   private probe: KitProbe = {
@@ -154,9 +163,12 @@ export class KitScene extends Scene {
     this.probe.dialog = this.dialog;
     this.probe.scene = this;
     this.probe.ready = true;
-    this.events.once('shutdown', () => {
+    // scene.remove() шлёт только 'destroy', остановка — 'shutdown': убираем консоль в обоих случаях.
+    const drop = (): void => {
       if (w.drevoKit === this.probe) delete w.drevoKit;
-    });
+    };
+    this.events.once('shutdown', drop);
+    this.events.once('destroy', drop);
   }
 
   private tick(): void {
@@ -277,7 +289,8 @@ export class KitScene extends Scene {
     const pad = 22;
     const list = this.keep(new ScrollList(this, r.x + pad, r.y + top, { w: r.w - pad * 2, h: r.h - top - pad, gap: 10, padTop: 4, padBottom: 8 }));
     this.list = list;
-    const rowH = 96;
+    // В узкой панели (альбомная раскладка) кнопка уходит во вторую строку: строка выше.
+    const rowH = list.listWidth < 360 ? 64 + TOUCH_MIN + 12 : 96;
     this.upgrades.forEach((u) => list.addRow(this.makeRow(u, list.listWidth, rowH, list), rowH));
     list.model.scrollTo(listPos, false);
   }
@@ -286,18 +299,33 @@ export class KitScene extends Scene {
     const row = new GameObjects.Container(this, 0, 0);
     const [a, b, c, d] = SLICE.card;
     const bg = new GameObjects.NineSlice(this, 0, 0, TEX.card, undefined, (w - 14) * TEX_SCALE, h * TEX_SCALE, a, b, c, d).setOrigin(0, 0).setScale(1 / TEX_SCALE);
-    const medal = new GameObjects.Image(this, 48, h / 2, TEX.medal).setDisplaySize(76, 76);
-    const icon = new GameObjects.Image(this, 48, h / 2, iconTex(u.icon)).setDisplaySize(42, 42);
-    const btnW = Math.min(170, Math.max(120, w * 0.3));
-    const textX = 98;
-    const barW = Math.max(60, w - 14 - textX - btnW - 28);
-    const name = this.ui.text(textX, 26, u.name, { size: TYPE.body, color: 'ink-900', weight: '900', originX: 0 });
-    if (name.width > barW) name.setScale(barW / name.width);
-    const lvl = this.ui.text(textX + barW, 26, '', { size: TYPE.caption, color: 'ink-700', weight: '800', originX: 1 });
-    const bar = new ProgressBar(this, textX, 52, barW, 26);
-    const btn = new Button(this, w - 14 - btnW / 2 - 12, h / 2, {
+    // Узкая боковая панель альбомной раскладки (от 256 единиц): название с уровнем — первой
+    // строкой во всю ширину, полоса и кнопка — второй. В широкой — кнопка справа на всю высоту.
+    const compact = w < 360;
+    const medalD = compact ? 56 : 76;
+    const medalX = compact ? 36 : 48;
+    const medalY = compact ? 34 : h / 2;
+    const medal = new GameObjects.Image(this, medalX, medalY, TEX.medal).setDisplaySize(medalD, medalD);
+    const icon = new GameObjects.Image(this, medalX, medalY, iconTex(u.icon)).setDisplaySize(medalD * 0.55, medalD * 0.55);
+    const textX = compact ? 72 : 98;
+    const right = w - 14 - 12;
+    const btnW = compact ? Math.min(120, Math.max(96, w * 0.4)) : Math.min(170, Math.max(120, w * 0.3));
+    const btnH = compact ? TOUCH_MIN : h - 20;
+    // Во второй строке узкой раскладки полоса начинается от края карточки, под медальоном.
+    const barX = compact ? 20 : textX;
+    const barW = Math.max(40, right - btnW - 16 - barX);
+    const nameW = compact ? right - textX : right - btnW - 16 - textX;
+    const name = this.ui.text(textX, compact ? 34 : 26, u.name, { size: TYPE.body, color: 'ink-900', weight: '900', originX: 0 });
+    const lvl = this.ui.text(textX + nameW, compact ? 34 : 26, '', { size: TYPE.caption, color: 'ink-700', weight: '800', originX: 1 });
+    const fitName = (): void => {
+      // Уровень меняется при покупке: название ужимается так, чтобы с ним не сталкиваться.
+      const room = nameW - lvl.width - 8;
+      name.setScale(name.width > room ? Math.max(0.55, room / name.width) : 1);
+    };
+    const bar = new ProgressBar(this, barX, compact ? h - 12 - btnH / 2 - 13 : 52, barW, 26);
+    const btn = new Button(this, right - btnW / 2, compact ? h - 12 - btnH / 2 : h / 2, {
       w: btnW,
-      h: h - 20,
+      h: btnH,
       label: '',
       price: fmt(u.price),
       icon: 'zhiva',
@@ -316,7 +344,7 @@ export class KitScene extends Scene {
     });
     row.add([bg, medal, icon, name, lvl, bar, btn]);
     this.target(`buy:${this.buyButtons.length}`, btn);
-    this.buyButtons.push({ b: btn, u, bar, lvl });
+    this.buyButtons.push({ b: btn, u, bar, lvl, fitName });
     this.syncRow(this.buyButtons[this.buyButtons.length - 1]!, false);
     return row;
   }
@@ -385,9 +413,10 @@ export class KitScene extends Scene {
     for (const r of this.buyButtons) this.syncRow(r, true);
   }
 
-  private syncRow(r: { b: Button; u: Upgrade; bar: ProgressBar; lvl: GameObjects.Text }, animate: boolean): void {
+  private syncRow(r: Row, animate: boolean): void {
     r.b.setAffordable(this.zhiva >= r.u.price).setPrice(fmt(r.u.price));
     r.lvl.setText(`ур. ${r.u.level}`);
+    r.fitName();
     r.bar.setValue((r.u.level % 10) / 10, animate);
   }
 

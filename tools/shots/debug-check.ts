@@ -18,7 +18,7 @@ const FAKE = resolve('tools/shots/fake-yandex-sdk.js');
 const PROD = resolve('out/check-yandex');
 const DEV = resolve('out/check-dev');
 /** Следы отладки, которых не должно быть в релизе. */
-const TRACES = ['drevo-debug', 'drevoDebug', 'drevoSave', 'drevoPlatform', 'drevoGame', 'Отладка', 'TimeWarp'];
+const TRACES = ['drevo-debug', 'drevoDebug', 'drevoSave', 'drevoPlatform', 'drevoGame', 'Отладка', 'TimeWarp', 'drevoKit', 'KitScene'];
 
 function build(outDir: string, mode: string): void {
   execFileSync(join('node_modules', '.bin', 'vite'), ['build', '--mode', mode, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'error'], {

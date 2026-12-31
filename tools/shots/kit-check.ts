@@ -90,10 +90,32 @@ async function drag(cdp: Cdp, from: Pt, dy: number, ms: number, steps = 8): Prom
   await mouse(cdp, 'mousePressed', from);
   await sleep(80);
   for (let i = 1; i <= steps; i++) {
+    // После последнего шага не ждём: палец отпускают на ходу, иначе это «остановился и отпустил».
+    if (i > 1) await sleep(ms / steps);
     await mouse(cdp, 'mouseMoved', { x: from.x, y: from.y + (dy * i) / steps });
-    await sleep(ms / steps);
   }
   await mouse(cdp, 'mouseReleased', { x: from.x, y: from.y + dy });
+}
+
+/**
+ * Быстрый рывок пальцем: 6 движений через 16 мс, как на телефоне при 60 кадрах.
+ * Через DevTools такой не выйдет: в Computer кадр ~300 мс, и каждое событие доходит с той же
+ * задержкой — скорость броска получается нулевой. Поэтому события создаются прямо на странице,
+ * синхронно, с настоящими промежутками по 16 мс (время берётся из самих событий).
+ */
+async function swipe(cdp: Cdp, from: Pt, dy: number): Promise<void> {
+  await evaluate(
+    cdp,
+    `(() => {
+      const c = window.drevoGame.canvas;
+      const wait = (ms) => { const t = performance.now(); while (performance.now() - t < ms) {} };
+      const fire = (type, y, buttons) => c.dispatchEvent(new MouseEvent(type, { clientX: ${from.x}, clientY: y, button: 0, buttons, bubbles: true, cancelable: true, view: window }));
+      fire('mousedown', ${from.y}, 1);
+      for (let i = 1; i <= 6; i++) { wait(16); fire('mousemove', ${from.y} + ${dy} * i / 6, 1); }
+      wait(16);
+      fire('mouseup', ${from.y + dy}, 0);
+    })()`,
+  );
 }
 
 async function key(cdp: Cdp, k: string, code: string, keyCode: number): Promise<void> {
@@ -170,20 +192,20 @@ async function main(): Promise<void> {
 
       // Инерция: быстрый рывок — список едет дальше после отпускания.
       const lst = (await at(cdp, 'list'))!;
-      await drag(cdp, { x: lst.x, y: lst.y + 120 }, -240, 200, 4);
+      await swipe(cdp, { x: lst.x, y: lst.y + 60 }, -240);
       const right = await probe(cdp);
       await frames(4);
       const later = await probe(cdp);
       check(
         'рывок: инерция докручивает список после отпускания',
-        later.list.pos > right.list.pos + 20 || (later.list.pos >= later.list.max - 1 && later.list.pos > p2.list.pos + 240),
+        right.list.phase === 'fling' && later.list.pos > right.list.pos + 20,
         `${p2.list.pos.toFixed(0)} → ${right.list.pos.toFixed(0)} (${right.list.phase}) → ${later.list.pos.toFixed(0)}`,
       );
 
       // До конца списка: дорогая строка — «не хватает».
       for (let i = 0; i < 4; i++) {
         const l = (await at(cdp, 'list'))!;
-        await drag(cdp, { x: l.x, y: l.y + 150 }, -300, 300, 4);
+        await drag(cdp, { x: l.x, y: l.y + 60 }, -300, 300, 4);
         await frames(2);
       }
       await until(cdp, `window.drevoKit.list.phase === 'idle'`, 8_000);
@@ -222,10 +244,16 @@ async function main(): Promise<void> {
       await frames(3);
       const d1 = await probe(cdp);
       await shot(cdp, 'kit-dialog.png');
-      // Касание туда, где под окном кнопка покупки, — не проходит.
-      await tap(cdp, (await at(cdp, 'buy:0')) ?? (await at(cdp, 'plus')));
+      // Касание по затемнению над кнопкой «+» верхней плашки: Живы не прибавилось, окно закрылось.
+      await tap(cdp, await at(cdp, 'plus'));
       const blocked = await probe(cdp);
-      check('окно открыто и не пропускает касания к экрану под ним', d1.dialogs[0] && d1.stackSize === 1 && blocked.bought === d1.bought && blocked.zhiva === d1.zhiva && blocked.dialogs[0], `стек ${d1.stackSize}`);
+      check(
+        'окно открыто; касание по затемнению не доходит до кнопки под ним и закрывает окно',
+        d1.dialogs[0] && d1.stackSize === 1 && blocked.zhiva === d1.zhiva && !blocked.dialogs[0] && blocked.stackSize === 0,
+        `стек ${d1.stackSize} → ${blocked.stackSize}, Жива ${d1.zhiva} → ${blocked.zhiva}`,
+      );
+      await tap(cdp, await at(cdp, 'ctl:Окно'));
+      await frames(3);
       await tap(cdp, await at(cdp, 'dialog:more'));
       await frames(3);
       const d2 = await probe(cdp);
@@ -247,10 +275,11 @@ async function main(): Promise<void> {
       check('кнопка в окне срабатывает и закрывает его', !d5.dialogs[0] && d5.zhiva === z0 + 24_800, `${z0} → ${d5.zhiva}`);
 
       // Сообщение
+      await until(cdp, `window.drevoKit.toasts === 0`, 8_000);
       const before = (await probe(cdp)).toasts;
       await tap(cdp, await at(cdp, 'ctl:Сообщение'));
       const m = await probe(cdp);
-      check('всплывающее сообщение показывается', m.toasts > before || m.toasts >= 1, `${before} → ${m.toasts}`);
+      check('всплывающее сообщение показывается', m.toasts > before, `${before} → ${m.toasts}`);
 
       // Выход
       await tap(cdp, await at(cdp, 'ctl:Выйти'));

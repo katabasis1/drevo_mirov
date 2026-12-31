@@ -26,7 +26,9 @@
     "debug-check": "node tools/shots/debug-check.ts",
     "i18n-check": "node tools/shots/i18n-check.ts",
     "deps:offline": "node tools/deps/install-offline.ts /files/pod/game/deps .",
-    "lint:texts": "node tools/texts/lint-texts.ts"
+    "lint:texts": "node tools/texts/lint-texts.ts",
+    "kit-check": "node tools/shots/kit-check.ts",
+    "save": "node tools/save-pod.ts"
   },
   "dependencies": {
     "@fontsource/nunito": "^5.2.0",
