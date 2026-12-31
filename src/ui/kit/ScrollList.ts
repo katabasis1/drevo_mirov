@@ -17,7 +17,7 @@ import { RowLayout } from '../model/rows.ts';
 import { ScrollModel } from '../model/scroll.ts';
 import { color } from '../palette.ts';
 import { MOTION } from '../theme.ts';
-import { Button, worldPoint } from './Button.ts';
+import { Button, eventTime, worldPoint } from './Button.ts';
 import { UiContext } from './context.ts';
 
 export interface ScrollListOptions {
@@ -266,13 +266,4 @@ function findButtons(o: GameObjects.Container): Button[] {
     else if (c instanceof GameObjects.Container) out.push(...findButtons(c));
   }
   return out;
-}
-
-/**
- * Время самого события касания, а не кадра. На слабом телефоне кадр бывает 100–300 мс, и все
- * движения пальца за кадр получают одно время: скорость броска выходит нулевой, инерции нет.
- */
-function eventTime(p: Input.Pointer): number {
-  const t = (p.event as Event | undefined)?.timeStamp;
-  return typeof t === 'number' && t > 0 ? t : performance.now();
 }

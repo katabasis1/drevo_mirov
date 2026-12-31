@@ -1,5 +1,7 @@
 import { AUTO, Core, Game, Scale } from 'phaser';
 import { createSound } from './audio/browser.ts';
+import { prefersReducedMotion, setJuiceSettings } from './fx/juice.ts';
+import { SettingsStore, type PlayerSettings } from './settings/settings.ts';
 import { juiceRequested, toggleJuice } from './debug/juice-scene.ts';
 import { kitRequested, toggleKit } from './debug/kit-scene.ts';
 import { debugRequested, installDebug } from './debug/panel.ts';
@@ -73,6 +75,15 @@ async function start(): Promise<void> {
   // Звук (S3.3): контекст появится с первым касанием, а тема «Сердце» рендерится уже сейчас
   // (в отдельном потоке) — к первому касанию она готова.
   const sound = createSound({ verbose: __DEV__ });
+
+  // Настройки игрока (S3.4): отдельно от сохранения игры; применяются сразу и при каждом изменении.
+  const settings = new SettingsStore(opened.storage, prefersReducedMotion());
+  const applySettings = (s: PlayerSettings): void => {
+    sound.configure(s.sound);
+    setJuiceSettings(s.juice);
+  };
+  applySettings(settings.get());
+  settings.onChange(applySettings);
   sound.music('heart');
 
   const first = computeLayout(readViewport(parent));
@@ -106,6 +117,7 @@ async function start(): Promise<void> {
   game.registry.set(REG.loop, loop);
   game.registry.set(REG.offline, null);
   game.registry.set(REG.sound, sound);
+  game.registry.set(REG.settings, settings);
   const reportOffline = (rep: OfflineReport | null): void => {
     if (!rep) return;
     if (__DEV__ && (rep.creditedSeconds > 0 || rep.clock !== 'ok')) console.info('Доход в отсутствие', rep);

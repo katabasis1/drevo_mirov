@@ -12,7 +12,7 @@
  */
 import { GameObjects, type Input, type Scene } from 'phaser';
 import { css } from '../palette.ts';
-import { GestureTracker } from '../model/gesture.ts';
+import { GestureTracker, pickEventTime } from '../model/gesture.ts';
 import { BUTTON, MOTION, TYPE, type ButtonVariant } from '../theme.ts';
 import { UiContext } from './context.ts';
 import { ICON_SIZE, SLICE, TEX_SCALE, buttonTex, iconTex, type IconName } from './textures.ts';
@@ -251,14 +251,14 @@ export class Button extends GameObjects.Container {
     const w = this.worldOf(p);
     if (this.o.gate && !this.o.gate(w.x, w.y)) return;
     this.pointerId = p.id;
-    this.gesture.down(w.x, w.y, this.scene.time.now);
+    this.gesture.down(w.x, w.y, eventTime(p));
     this.press();
   }
 
   private onMove(p: Input.Pointer): void {
     if (p.id !== this.pointerId || this.gesture.phase === 'idle') return;
     const w = this.worldOf(p);
-    const ev = this.gesture.move(w.x, w.y, this.scene.time.now);
+    const ev = this.gesture.move(w.x, w.y, eventTime(p));
     if (ev === 'drag-start') this.release(false);
     else if (ev === 'long-press') this.o.onHold?.(true);
   }
@@ -267,7 +267,7 @@ export class Button extends GameObjects.Container {
     if (p.id !== this.pointerId) return;
     this.pointerId = -1;
     const w = this.worldOf(p);
-    const ev = this.gesture.up(w.x, w.y, this.scene.time.now);
+    const ev = this.gesture.up(w.x, w.y, eventTime(p));
     if (ev === 'hold-end') {
       this.o.onHold?.(false);
       this.release(false);
@@ -332,6 +332,15 @@ export class Button extends GameObjects.Container {
       onStop: () => this.setX(x0),
     });
   }
+}
+
+/**
+ * Время самого события касания, а не кадра (см. pickEventTime). Кнопки и вкладки: долгое
+ * нажатие меряется от настоящего нажатия. Список: скорость броска не нулевая, когда все
+ * движения пальца пришли за один долгий кадр.
+ */
+export function eventTime(p: Input.Pointer): number {
+  return pickEventTime((p.event as Event | undefined)?.timeStamp, performance.now());
 }
 
 /** Точка касания в логических координатах сцены (pointer.worldX может прийти от камеры другой сцены). */

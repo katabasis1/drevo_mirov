@@ -26,6 +26,20 @@ export type GesturePhase = 'idle' | 'pressed' | 'dragging' | 'held';
 
 export type GestureEvent = 'none' | 'drag-start' | 'drag' | 'long-press' | 'tap' | 'drag-end' | 'hold-end' | 'cancel';
 
+/** Событие старше минуты — значит, часы другие (эпоха), а не задержка. */
+export const EVENT_CLOCK_SLACK_MS = 60_000;
+
+/**
+ * Время жеста берём из самого события касания (`event.timeStamp`), а не из кадра.
+ * Время кадра запаздывает на целый кадр: на слабом телефоне (и в Computer) кадр бывает
+ * 400–700 мс, и быстрое касание 120 мс выглядело как долгое нажатие и пропадало.
+ * `timeStamp` и время кадра (requestAnimationFrame) идут от одного начала, performance.timeOrigin.
+ * Старые браузеры отдают `timeStamp` в эпохе Unix или 0 — тогда берём `now` (performance.now()).
+ */
+export function pickEventTime(stamp: number | undefined, now: number): number {
+  return typeof stamp === 'number' && Number.isFinite(stamp) && stamp > 0 && Math.abs(stamp - now) <= EVENT_CLOCK_SLACK_MS ? stamp : now;
+}
+
 export class GestureTracker {
   readonly cfg: GestureConfig;
   private ph: GesturePhase = 'idle';

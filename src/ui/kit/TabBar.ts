@@ -13,7 +13,7 @@ import { GameObjects, type Input, type Scene } from 'phaser';
 import type { Rect } from '../layout.ts';
 import { GestureTracker } from '../model/gesture.ts';
 import { MOTION, TOUCH_MIN, TYPE } from '../theme.ts';
-import { worldPoint } from './Button.ts';
+import { eventTime, worldPoint } from './Button.ts';
 import { UiContext } from './context.ts';
 import { ICON_SIZE, SLICE, TEX, TEX_SCALE, activeRingShare, iconTex, isArt, type IconName } from './textures.ts';
 import { Badge } from './widgets.ts';
@@ -227,7 +227,7 @@ export class TabBar extends GameObjects.Container {
     if (i < 0) return;
     this.pointerId = p.id;
     this.pressedIdx = i;
-    this.gesture.down(w.x, w.y, this.scene.time.now);
+    this.gesture.down(w.x, w.y, eventTime(p));
     const h = this.tabs[i]!.holder;
     this.scene.tweens.killTweensOf(h);
     this.scene.tweens.add({ targets: h, scale: MOTION.pressScale, duration: MOTION.press, ease: 'Quad.easeOut' });
@@ -236,7 +236,7 @@ export class TabBar extends GameObjects.Container {
   private onMove(p: Input.Pointer): void {
     if (p.id !== this.pointerId) return;
     const w = worldPoint(this.scene, p);
-    const ev = this.gesture.move(w.x, w.y, this.scene.time.now);
+    const ev = this.gesture.move(w.x, w.y, eventTime(p));
     if (ev === 'drag-start') this.releasePress();
     else if (ev === 'long-press') this.hold(true);
   }
@@ -245,7 +245,7 @@ export class TabBar extends GameObjects.Container {
     if (p.id !== this.pointerId) return;
     this.pointerId = -1;
     const w = worldPoint(this.scene, p);
-    const ev = this.gesture.up(w.x, w.y, this.scene.time.now);
+    const ev = this.gesture.up(w.x, w.y, eventTime(p));
     const i = this.pressedIdx;
     if (ev === 'hold-end') this.hold(false);
     this.releasePress();

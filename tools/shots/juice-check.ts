@@ -90,13 +90,18 @@ async function mouse(cdp: Cdp, type: 'mousePressed' | 'mouseReleased' | 'mouseMo
   });
 }
 
-/** Касание: нажать, подождать кадр (Phaser читает ввод в кадре), отпустить. */
+/**
+ * Касание 120 мс по часам браузера. CDP отвечает на нажатие, только когда страница его
+ * обработала, а кадр в Computer 400–600 мс: «дождаться ответа и ещё 120 мс» давало нажатие
+ * на 600 мс по `event.timeStamp`, то есть долгое, и кнопка не срабатывала. Поэтому отпускание
+ * шлём через 120 мс после нажатия, не дожидаясь ответа на него, — как палец на телефоне.
+ */
 async function tap(cdp: Cdp, p: Pt | null, settle = 2): Promise<boolean> {
   if (!p) return false;
   await mouse(cdp, 'mouseMoved', p);
-  await mouse(cdp, 'mousePressed', p);
+  const down = mouse(cdp, 'mousePressed', p);
   await sleep(120);
-  await mouse(cdp, 'mouseReleased', p);
+  await Promise.all([down, mouse(cdp, 'mouseReleased', p)]);
   await frames(settle);
   return true;
 }

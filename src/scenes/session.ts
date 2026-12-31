@@ -1,5 +1,6 @@
 import type { Scene } from 'phaser';
 import type { SoundEngine } from '../audio/engine.ts';
+import type { SettingsStore } from '../settings/settings.ts';
 import type { SaveSession } from '../save/session.ts';
 import { REG } from './keys.ts';
 
@@ -16,4 +17,9 @@ export function getSession(scene: Scene): SaveSession {
  */
 export function getSound(scene: Scene): SoundEngine | null {
   return (scene.game.registry.get(REG.sound) as SoundEngine | undefined) ?? null;
+}
+
+/** Настройки игрока из реестра (кладёт main.ts). null — сцену запустили отдельно. */
+export function getSettings(scene: Scene): SettingsStore | null {
+  return (scene.game.registry.get(REG.settings) as SettingsStore | undefined) ?? null;
 }

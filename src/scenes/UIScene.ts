@@ -19,7 +19,7 @@ import { color, css } from '../ui/palette.ts';
 import { onLayout, sharpenTexts } from '../ui/screen.ts';
 import { TOUCH_MIN, TYPE } from '../ui/theme.ts';
 import { EVT, SCENE } from './keys.ts';
-import { getSession, getSound } from './session.ts';
+import { getSession, getSettings, getSound } from './session.ts';
 
 /** Счётчики верхней плашки — как в макете главного экрана. */
 const TOP_RES: readonly { res: string; icon: IconName }[] = [
@@ -117,6 +117,8 @@ export class UIScene extends Scene {
 
   create(): void {
     this.ui = UiContext.of(this);
+    // Режим покупки помним между запусками (S3.4).
+    this.mode = getSettings(this)?.get().buyMode ?? 1;
     this.toasts = new Toasts(this);
     this.card = new InfoCard(this);
     if (__DEV__ && new URLSearchParams(window.location.search).has('layout')) {
@@ -394,6 +396,7 @@ export class UIScene extends Scene {
 
   private setMode(m: BuyMode): void {
     this.mode = m;
+    getSettings(this)?.update({ buyMode: m });
     for (const x of this.modeButtons) x.b.setVariant(x.mode === m ? 'teal' : 'secondary');
     this.refreshRows();
   }

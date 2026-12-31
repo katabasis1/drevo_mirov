@@ -38,7 +38,8 @@ const TEX_DOT = 'fx-dot';
 
 // ---------------------------------------------------------------- настройки
 
-function prefersReducedMotion(): boolean {
+/** Система просит меньше движения: тряска и вспышки по умолчанию выключены. */
+export function prefersReducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 

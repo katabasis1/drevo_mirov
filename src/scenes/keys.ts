@@ -18,6 +18,8 @@ export const REG = {
   platform: 'platform',
   /** SoundEngine (src/audio): эффекты и музыка. Сцены берут его через getSound(). */
   sound: 'sound',
+  /** SettingsStore (src/settings): настройки игрока. Сцены берут его через getSettings(). */
+  settings: 'settings',
 } as const;
 
 /** События game.events. */
