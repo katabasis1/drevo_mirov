@@ -77,12 +77,32 @@ test('портрет: сверху плашка, снизу вкладки, па
 });
 
 test('ландшафт: широкий — две панели, почти квадратный — одна', () => {
-  const wide = computeLayout({ cssWidth: 1920, cssHeight: 1080, devicePixelRatio: 1 });
+  const wide = computeLayout({ cssWidth: 1920, cssHeight: 1080, devicePixelRatio: 1, sidePanel: true });
   assert.equal(wide.height, 720);
   assert.ok(wide.sidePanel !== null);
   assert.ok(wide.panel.x < wide.world.x && wide.world.x + wide.world.w <= wide.sidePanel.x);
-  const narrow = computeLayout({ cssWidth: 1024, cssHeight: 768, devicePixelRatio: 2 });
+  const narrow = computeLayout({ cssWidth: 1024, cssHeight: 768, devicePixelRatio: 2, sidePanel: true });
   assert.equal(narrow.sidePanel, null);
+});
+
+test('ландшафт без второй панели: место справа не держим, мир до правого края', () => {
+  for (const [w, h] of [[1366, 768], [1920, 1080], [2560, 1080]] as const) {
+    const l = computeLayout({ cssWidth: w, cssHeight: h, devicePixelRatio: 1 });
+    assert.equal(l.sidePanel, null, `${w}×${h}`);
+    assert.ok(l.world.x > l.panel.x + l.panel.w, `${w}×${h}: мир правее панели`);
+    assert.ok(Math.abs(l.world.x + l.world.w - (l.width - 16)) < 1e-6, `${w}×${h}: мир до правого края`);
+    // На ноутбуке мир раньше был 576 единиц из 1280.
+    assert.ok(l.world.w > l.width * 0.6, `${w}×${h}: мир ${Math.round(l.world.w)} из ${Math.round(l.width)}`);
+  }
+});
+
+test('ландшафт: панель кончается над лентой вкладок, а не уходит под неё', () => {
+  for (const [w, h] of [[1366, 768], [844, 390], [1024, 768], [2560, 1080]] as const) {
+    const l = computeLayout({ cssWidth: w, cssHeight: h, devicePixelRatio: 1 });
+    if (l.orientation !== 'landscape') continue;
+    const ribbonTop = l.tabs.y + (l.tabs.h - 84) / 2;
+    assert.ok(l.panel.y + l.panel.h <= ribbonTop, `${w}×${h}`);
+  }
 });
 
 test('пиксели холста = CSS × плотность, unit переводит логические единицы в пиксели', () => {

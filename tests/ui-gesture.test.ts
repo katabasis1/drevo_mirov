@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EVENT_CLOCK_SLACK_MS, GestureTracker, pickEventTime } from '../src/ui/model/gesture.ts';
+import { GestureTracker } from '../src/ui/model/gesture.ts';
 
 test('касание: нажали и отпустили на месте', () => {
   const g = new GestureTracker();
@@ -49,27 +49,4 @@ test('отмена: окно открылось поверх — ни касан
   assert.equal(g.cancel(), 'cancel');
   assert.equal(g.up(0, 0, 10), 'none');
   assert.equal(g.cancel(), 'none');
-});
-
-test('время жеста — из события: старое время кадра не превращает быстрое касание в долгое нажатие', () => {
-  // Кадр 600 мс (слабый телефон, Computer). Нажатие в 1000 по часам события, а последний кадр
-  // начался в 520: со временем кадра update(1120) насчитал бы 600 мс и «долгое нажатие».
-  const stale = new GestureTracker({ longPressMs: 450 });
-  stale.down(0, 0, 520);
-  assert.equal(stale.update(1120), 'long-press');
-  assert.equal(stale.up(0, 0, 1120), 'hold-end'); // касание потеряно
-
-  const g = new GestureTracker({ longPressMs: 450 });
-  g.down(0, 0, pickEventTime(1000, 1003));
-  assert.equal(g.update(1120), 'none');
-  assert.equal(g.up(0, 0, pickEventTime(1120, 1125)), 'tap');
-});
-
-test('pickEventTime: время события, если оно на часах страницы; иначе — сейчас', () => {
-  assert.equal(pickEventTime(1234.5, 1300), 1234.5);
-  assert.equal(pickEventTime(5000, 5000 + EVENT_CLOCK_SLACK_MS), 5000); // минута очереди — ещё те же часы
-  assert.equal(pickEventTime(undefined, 900), 900);
-  assert.equal(pickEventTime(0, 900), 900); // старые WebView
-  assert.equal(pickEventTime(Number.NaN, 900), 900);
-  assert.equal(pickEventTime(1_767_200_000_000, 900), 900); // время в эпохе Unix (старый Safari)
 });

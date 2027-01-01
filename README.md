@@ -19,4 +19,4 @@ npm run pack:yandex  # архив для загрузки в Яндекс Игр
 
 ## Лицензии
 
-Код и графика — собственность автора проекта. Шрифты Ruslan Display и Nunito распространяются по SIL Open Font License 1.1.
+Код и графика — собственность автора проекта. Шрифты Alegreya SC и Roboto Condensed распространяются по SIL Open Font License 1.1 (тексты лицензий — в `public/fonts`).

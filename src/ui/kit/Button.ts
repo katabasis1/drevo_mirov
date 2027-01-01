@@ -10,13 +10,13 @@
  * - долгое нажатие — onHold (карточка с подробностями);
  * - с клавиатуры: фокус и Enter.
  */
-import { GameObjects, type Input, type Scene } from 'phaser';
+import { GameObjects, Geom, type Input, type Scene } from 'phaser';
 import { css } from '../palette.ts';
-import { GestureTracker, pickEventTime } from '../model/gesture.ts';
+import { GestureTracker } from '../model/gesture.ts';
 import { BUTTON, MOTION, TYPE, type ButtonVariant } from '../theme.ts';
 import { UiContext } from './context.ts';
 import { ICON_SIZE, SLICE, TEX_SCALE, buttonTex, iconTex, type IconName } from './textures.ts';
-import { LABEL_MIN_SCALE, fitLabel, splitInTwo } from '../model/label-fit.ts';
+import { LABEL_MIN_SCALE, clampScale, fitLabel, plateScale, plateTextRoom, splitInTwo } from '../model/label-fit.ts';
 
 export interface ButtonOptions {
   w: number;
@@ -34,6 +34,13 @@ export interface ButtonOptions {
   onDenied?: () => void;
   /** true — долгое нажатие началось, false — палец отпущен. */
   onHold?: (on: boolean) => void;
+  /** Без плашки: только иконка или надпись (круглая «+» на верхней плашке, сегменты ×1/×10/МАКС). */
+  bare?: boolean;
+  /**
+   * Наименьший размер области касания, логические единицы. Кнопка может быть ниже
+   * (цена в узкой карточке), но палец попадает в полосу не меньше этой (TOUCH_MIN).
+   */
+  touchMin?: number;
 }
 
 export class Button extends GameObjects.Container {
@@ -53,6 +60,8 @@ export class Button extends GameObjects.Container {
   private pointerId = -1;
   private o: ButtonOptions;
   private unregister: () => void;
+  /** Масштаб рисунка плашки (plateScale): 1 — как нарисовано. */
+  private plateK = 1;
   /** Список, в котором лежит кнопка: показывает её при фокусе с клавиатуры. */
   revealer: (() => void) | null = null;
 
@@ -64,7 +73,8 @@ export class Button extends GameObjects.Container {
     this.variant = this.baseVariant = o.variant ?? 'buy';
     const [l, r, t, b] = SLICE.button;
     this.bg = scene.add.nineslice(0, 0, buttonTex(this.variant), undefined, o.w * TEX_SCALE, o.h * TEX_SCALE, l, r, t, b);
-    this.bg.setScale(1 / TEX_SCALE);
+    this.sizePlate();
+    if (o.bare) this.bg.setVisible(false);
     this.add(this.bg);
 
     const spec = BUTTON[this.variant];
@@ -74,7 +84,7 @@ export class Button extends GameObjects.Container {
       size: twoLines ? TYPE.body : TYPE.button,
       color: spec.text.fill,
       stroke: spec.text.stroke,
-      weight: '900',
+      weight: '700',
     });
     this.label.setAlign('center').setLineSpacing(-6);
     this.labelText = o.label;
@@ -84,7 +94,7 @@ export class Button extends GameObjects.Container {
         size: twoLines ? TYPE.number * 0.9 : TYPE.number,
         color: spec.price.fill,
         stroke: spec.price.stroke,
-        weight: '900',
+        weight: '700',
       });
       this.add(this.priceText);
     }
@@ -95,7 +105,8 @@ export class Button extends GameObjects.Container {
     this.layoutContent();
 
     this.setSize(o.w, o.h);
-    this.setInteractive({ useHandCursor: true });
+    const hit = this.touchRect();
+    this.setInteractive({ hitArea: new Geom.Rectangle(hit.x, hit.y, hit.w, hit.h), hitAreaCallback: Geom.Rectangle.Contains, useHandCursor: true });
     this.on('pointerdown', this.onDown, this);
     this.on('pointerover', () => this.hover(true));
     this.on('pointerout', () => this.hover(false));
@@ -129,6 +140,20 @@ export class Button extends GameObjects.Container {
   }
   get buttonHeight(): number {
     return this.o.h;
+  }
+
+  /** Масштаб надписи после подгонки (1 — как есть). */
+  get labelScale(): number {
+    return this.label.scaleX;
+  }
+
+  /**
+   * Не крупнее k: ряд кнопок (×1 / ×10 / МАКС) выравнивает надписи по самой длинной,
+   * иначе «×1» крупный, а «МАКС» мелкий. Держится до следующей подгонки (setLabel и т. п.).
+   */
+  capLabelScale(k: number): this {
+    if (this.label.scaleX > k) this.label.setScale(clampScale(k));
+    return this;
   }
 
   setLabel(s: string): this {
@@ -170,11 +195,39 @@ export class Button extends GameObjects.Container {
 
   setButtonSize(w: number, h: number): this {
     this.o = { ...this.o, w, h };
-    this.bg.setSize(w * TEX_SCALE, h * TEX_SCALE);
+    this.sizePlate();
     this.setSize(w, h);
-    this.input?.hitArea.setSize(w, h);
+    const hit = this.touchRect();
+    (this.input?.hitArea as Geom.Rectangle | undefined)?.setTo(hit.x, hit.y, hit.w, hit.h);
     this.layoutContent();
     return this;
+  }
+
+  /** Плашка: низкая или узкая кнопка — уменьшенная копия рисунка, концы не сминаются. */
+  private sizePlate(): void {
+    const { w, h } = this.o;
+    const k = plateScale(w, h, SLICE.button, TEX_SCALE);
+    this.plateK = k;
+    this.bg.setSize((w * TEX_SCALE) / k, (h * TEX_SCALE) / k);
+    this.bg.setScale(k / TEX_SCALE);
+  }
+
+  /** Область касания в координатах кнопки (0, 0 — левый верхний угол), не меньше touchMin. */
+  private touchRect(): { x: number; y: number; w: number; h: number } {
+    const { w, h } = this.o;
+    const m = this.o.touchMin ?? 0;
+    const tw = Math.max(w, m);
+    const th = Math.max(h, m);
+    return { x: (w - tw) / 2, y: (h - th) / 2, w: tw, h: th };
+  }
+
+  /** Точка (в координатах мира) внутри области касания. */
+  private hitTest(x: number, y: number): boolean {
+    const b = this.getBounds();
+    const m = this.o.touchMin ?? 0;
+    const padX = Math.max(0, m - b.width) / 2;
+    const padY = Math.max(0, m - b.height) / 2;
+    return x >= b.x - padX && x <= b.right + padX && y >= b.y - padY && y <= b.bottom + padY;
   }
 
   private applyVariant(v: ButtonVariant): void {
@@ -200,7 +253,9 @@ export class Button extends GameObjects.Container {
     tx.setScale(1);
     if (tx.text !== full) tx.setText(full);
     if (!full) return;
-    const room = { w: maxW, h: this.priceText ? h * 0.42 : h - 20 };
+    // Рамка текста в Phaser выше букв (межстрочный отступ и обводка), поэтому по высоте
+    // даём почти всю кнопку: при h − 20 надпись на низкой плашке ×1/×10/МАКС мельчала вдвое.
+    const room = { w: maxW, h: this.priceText ? h * 0.42 : Math.max(h - 8, h * 0.85) };
     const one = { w: tx.width, h: tx.height };
     const split = this.priceText ? null : splitInTwo(full);
     let two: { w: number; h: number } | null = null;
@@ -215,20 +270,23 @@ export class Button extends GameObjects.Container {
 
   private layoutContent(): void {
     const { w, h } = this.o;
-    // Надпись не заходит на резные концы плашки: они шириной в срез nine-slice.
-    const cap = SLICE.button[0] / TEX_SCALE + 4;
-    const maxW = w - 2 * cap;
+    // Надпись не заходит на резные концы плашки, но место под неё не бывает меньше половины
+    // кнопки: раньше на узких кнопках оно уходило ниже нуля и текст переворачивался.
+    const maxW = this.o.bare ? w - 8 : plateTextRoom(w, this.plateK, SLICE.button, TEX_SCALE);
     const iconRoom = this.icon && this.priceText ? ICON_SIZE * 0.55 + 6 : 0;
     this.fitMainLabel(maxW, h);
     if (this.priceText) {
       const room = maxW - iconRoom;
       this.priceText.setScale(1);
-      if (this.priceText.width > room) this.priceText.setScale(room / this.priceText.width);
+      const ph = h * 0.8;
+      const ps = Math.min(room / this.priceText.width, ph / this.priceText.height);
+      if (ps < 1) this.priceText.setScale(clampScale(ps));
     }
     if (this.icon) {
       if (!this.o.label && !this.priceText) {
         this.icon.setPosition(0, 0);
-        const k = Math.min(1, (h - 24) / ICON_SIZE);
+        // Без плашки иконка и есть кнопка: во всю высоту.
+        const k = this.o.bare ? Math.min(w, h) / ICON_SIZE : Math.min(1, (h - 24) / ICON_SIZE);
         this.icon.setScale(k / TEX_SCALE);
       } else if (this.priceText) {
         const s = 0.55;
@@ -251,14 +309,14 @@ export class Button extends GameObjects.Container {
     const w = this.worldOf(p);
     if (this.o.gate && !this.o.gate(w.x, w.y)) return;
     this.pointerId = p.id;
-    this.gesture.down(w.x, w.y, eventTime(p));
+    this.gesture.down(w.x, w.y, this.scene.time.now);
     this.press();
   }
 
   private onMove(p: Input.Pointer): void {
     if (p.id !== this.pointerId || this.gesture.phase === 'idle') return;
     const w = this.worldOf(p);
-    const ev = this.gesture.move(w.x, w.y, eventTime(p));
+    const ev = this.gesture.move(w.x, w.y, this.scene.time.now);
     if (ev === 'drag-start') this.release(false);
     else if (ev === 'long-press') this.o.onHold?.(true);
   }
@@ -267,13 +325,13 @@ export class Button extends GameObjects.Container {
     if (p.id !== this.pointerId) return;
     this.pointerId = -1;
     const w = this.worldOf(p);
-    const ev = this.gesture.up(w.x, w.y, eventTime(p));
+    const ev = this.gesture.up(w.x, w.y, this.scene.time.now);
     if (ev === 'hold-end') {
       this.o.onHold?.(false);
       this.release(false);
       return;
     }
-    const inside = this.getBounds().contains(w.x, w.y);
+    const inside = this.hitTest(w.x, w.y);
     this.release(ev === 'tap' && inside);
   }
 
@@ -332,15 +390,6 @@ export class Button extends GameObjects.Container {
       onStop: () => this.setX(x0),
     });
   }
-}
-
-/**
- * Время самого события касания, а не кадра (см. pickEventTime). Кнопки и вкладки: долгое
- * нажатие меряется от настоящего нажатия. Список: скорость броска не нулевая, когда все
- * движения пальца пришли за один долгий кадр.
- */
-export function eventTime(p: Input.Pointer): number {
-  return pickEventTime((p.event as Event | undefined)?.timeStamp, performance.now());
 }
 
 /** Точка касания в логических координатах сцены (pointer.worldX может прийти от камеры другой сцены). */

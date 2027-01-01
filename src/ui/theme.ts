@@ -18,7 +18,7 @@ export const TYPE = {
   button: 34,
   /** Числа на плашках и ценах. */
   number: 40,
-  /** Заголовки окон и панелей (Ruslan Display). */
+  /** Заголовки окон и панелей (Alegreya SC). */
   title: 48,
   /** Крупные объявления (новый ярус). */
   headline: 64,
@@ -28,7 +28,7 @@ export const TYPE = {
 export const TOUCH_MIN = 88;
 
 /** Обводка светлого текста на цветном (арт-библия: 3 px при 2×). */
-export const TEXT_STROKE = 6;
+export const TEXT_STROKE = 5;
 
 export const RADIUS = { button: 22, card: 18, pill: 40 } as const;
 

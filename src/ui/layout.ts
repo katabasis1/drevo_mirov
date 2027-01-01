@@ -30,6 +30,11 @@ export interface ViewportInput {
   readonly devicePixelRatio: number;
   /** Безопасные отступы (вырез камеры, полоска «домой») в CSS-пикселях. */
   readonly safe?: Insets;
+  /**
+   * Есть что показать во второй панели (помощники, S4). Пока её нет, место под неё
+   * не держим: иначе Древо и плашка сжимаются в узкую колонку, а справа пусто.
+   */
+  readonly sidePanel?: boolean;
 }
 
 export const ORIENTATION = { portrait: 'portrait', landscape: 'landscape' } as const;
@@ -78,10 +83,14 @@ export const UI_SIZE = {
   panelMaxH: 480,
   /** Ширина боковой панели в ландшафте: доля ширины с пределами. */
   sideShare: 0.25,
+  /** Без второй панели левая чуть шире: ×1/×10/МАКС и цены не ужимаются. */
+  sideShareSolo: 0.3,
   sideMinW: 300,
   sideMaxW: 420,
   /** Наименьшая ширина мира между панелями, при которой показываем вторую панель. */
   worldMinW: 560,
+  /** Высота рисованной ленты вкладок: панель в ландшафте кончается над ней, а не уходит под неё. */
+  ribbonH: 84,
 } as const;
 
 /** Ярус 640×440 вместе с корой вокруг: по нему подбирается раскладка. */
@@ -118,7 +127,7 @@ interface Regions {
   readonly world: Rect;
 }
 
-function buildRegions(orientation: Orientation, width: number, height: number, safeRect: Rect): Regions {
+function buildRegions(orientation: Orientation, width: number, height: number, safeRect: Rect, wantSide: boolean): Regions {
   const m = UI_SIZE.margin;
   let topBar: Rect;
   let tabs: Rect;
@@ -136,15 +145,18 @@ function buildRegions(orientation: Orientation, width: number, height: number, s
     const worldY = topBar.y + topBar.h;
     world = { x: safeRect.x, y: worldY, w: safeRect.w, h: Math.max(0, panel.y - worldY) };
   } else {
-    const sideW = clamp(Math.round(width * UI_SIZE.sideShare), UI_SIZE.sideMinW, UI_SIZE.sideMaxW);
+    const sideW = clamp(Math.round(width * (wantSide ? UI_SIZE.sideShare : UI_SIZE.sideShareSolo)), UI_SIZE.sideMinW, UI_SIZE.sideMaxW);
     const top = safeRect.y + m;
     const bottom = safeRect.y + safeRect.h - m;
-    panel = { x: safeRect.x + m, y: top, w: sideW, h: bottom - top };
-    const twoPanels = safeRect.w - 2 * (sideW + 2 * m) >= UI_SIZE.worldMinW;
+    // Лента вкладок идёт от края до края: панель кончается над ней.
+    const tabsY = safeRect.y + safeRect.h - UI_SIZE.tabsH;
+    const panelBottom = Math.min(bottom, tabsY + (UI_SIZE.tabsH - UI_SIZE.ribbonH) / 2 - 2);
+    panel = { x: safeRect.x + m, y: top, w: sideW, h: panelBottom - top };
+    const twoPanels = wantSide && safeRect.w - 2 * (sideW + 2 * m) >= UI_SIZE.worldMinW;
     let worldX = panel.x + panel.w + m;
     let worldR = safeRect.x + safeRect.w - m;
     if (twoPanels) {
-      sidePanel = { x: safeRect.x + safeRect.w - m - sideW, y: top, w: sideW, h: bottom - top };
+      sidePanel = { x: safeRect.x + safeRect.w - m - sideW, y: top, w: sideW, h: panelBottom - top };
       worldR = sidePanel.x - m;
     }
     worldX = Math.min(worldX, worldR);
@@ -191,11 +203,12 @@ export function computeLayout(input: ViewportInput): Layout {
 
   // Портрет — когда окно выше, чем шире. Для почти квадратных окон выбираем ту раскладку,
   // где ярус Древа получается крупнее.
-  let regions = buildRegions(ORIENTATION.landscape, width, height, safeRect);
+  const wantSide = input.sidePanel ?? false;
+  let regions = buildRegions(ORIENTATION.landscape, width, height, safeRect, wantSide);
   if (cssHeight > cssWidth) {
-    regions = buildRegions(ORIENTATION.portrait, width, height, safeRect);
+    regions = buildRegions(ORIENTATION.portrait, width, height, safeRect, wantSide);
   } else {
-    const alt = buildRegions(ORIENTATION.portrait, width, height, safeRect);
+    const alt = buildRegions(ORIENTATION.portrait, width, height, safeRect, wantSide);
     if (fitScale(alt.world, TIER_BOX.w, TIER_BOX.h) > fitScale(regions.world, TIER_BOX.w, TIER_BOX.h)) regions = alt;
   }
   const { orientation, topBar, tabs, panel, sidePanel, world } = regions;

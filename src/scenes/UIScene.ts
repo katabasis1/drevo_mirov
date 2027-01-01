@@ -10,6 +10,7 @@ import { getLocale, t } from '../i18n/index.ts';
 import { Button } from '../ui/kit/Button.ts';
 import { UiContext } from '../ui/kit/context.ts';
 import { ScrollList } from '../ui/kit/ScrollList.ts';
+import { Segmented } from '../ui/kit/Segmented.ts';
 import { TabBar } from '../ui/kit/TabBar.ts';
 import { SLICE, TEX, TEX_SCALE, iconTex, isArt, type IconName } from '../ui/kit/textures.ts';
 import { Toasts } from '../ui/kit/Toasts.ts';
@@ -17,17 +18,23 @@ import { Counter, InfoCard, Panel, ProgressBar } from '../ui/kit/widgets.ts';
 import type { Layout, Rect } from '../ui/layout.ts';
 import { color, css } from '../ui/palette.ts';
 import { onLayout, sharpenTexts } from '../ui/screen.ts';
+import { clampScale } from '../ui/model/label-fit.ts';
 import { TOUCH_MIN, TYPE } from '../ui/theme.ts';
 import { EVT, SCENE } from './keys.ts';
-import { getSession, getSettings, getSound } from './session.ts';
+import { getSession, getSound } from './session.ts';
 
 /** Счётчики верхней плашки — как в макете главного экрана. */
-const TOP_RES: readonly { res: string; icon: IconName }[] = [
-  { res: 'zhiva', icon: 'zhiva' },
-  { res: 'skazy', icon: 'skazy' },
-  { res: 'dary', icon: 'dary' },
-  { res: 'samocvety', icon: 'gems' },
+/**
+ * Счётчики верхней плашки — как в макете главного экрана. weight — доля ширины: у Живы число
+ * длиннее всех («1,38K» против «64»), при равных долях оно ужималось мельче соседей.
+ */
+const TOP_RES: readonly { res: string; icon: IconName; weight: number }[] = [
+  { res: 'zhiva', icon: 'zhiva', weight: 1.3 },
+  { res: 'skazy', icon: 'skazy', weight: 0.9 },
+  { res: 'dary', icon: 'dary', weight: 0.9 },
+  { res: 'samocvety', icon: 'gems', weight: 0.9 },
 ];
+const TOP_WEIGHT = TOP_RES.reduce((a, x) => a + x.weight, 0);
 
 const TABS: readonly { id: string; icon: IconName }[] = [
   { id: 'tree', icon: 'tree' },
@@ -59,12 +66,28 @@ function medalKey(item: Item): string {
 
 type Item = { kind: 'gen'; def: GeneratorDef } | { kind: 'upg'; def: UpgradeDef };
 
+/**
+ * Уже этого список покупок раскладывает карточку в два этажа (ПК-макет: узкая панель слева),
+ * шире — в одну строку (телефонный макет: панель во всю ширину).
+ */
+const ROW_COMPACT_W = 420;
+/** Узкая карточка: 10 + название 32 + полоса 26 + зазоры + кнопка цены 50 + 10. */
+const ROW_H_COMPACT = 140;
+const ROW_H_WIDE = 100;
+const ROW_PAD = 10;
+const ROW_BTN_H = 50;
+
+/** Ужать надпись до ширины w (и не растягивать). */
+function fitWidth(tx: GameObjects.Text, w: number): void {
+  tx.setScale(1);
+  if (tx.width > w) tx.setScale(clampScale(w / tx.width));
+}
+
 interface Row {
   item: Item;
   btn: Button;
   bar: ProgressBar | null;
   lvl: GameObjects.Text;
-  count: GameObjects.Text | null;
   fit: () => void;
 }
 
@@ -95,7 +118,7 @@ export class UIScene extends Scene {
   private list: ScrollList | null = null;
   private panel: Panel | null = null;
   private rows: Row[] = [];
-  private modeButtons: { mode: BuyMode; b: Button }[] = [];
+  private modes: Segmented<BuyMode> | null = null;
   private tabs: TabBar | null = null;
   private toasts!: Toasts;
   private card!: InfoCard;
@@ -104,6 +127,7 @@ export class UIScene extends Scene {
   private itemsKey = '';
   private nextCheck = 0;
   private layout: Layout | null = null;
+  private rateRoom = 0;
   private debug: GameObjects.Graphics | null = null;
   private info: GameObjects.Text | null = null;
 
@@ -117,8 +141,6 @@ export class UIScene extends Scene {
 
   create(): void {
     this.ui = UiContext.of(this);
-    // Режим покупки помним между запусками (S3.4).
-    this.mode = getSettings(this)?.get().buyMode ?? 1;
     this.toasts = new Toasts(this);
     this.card = new InfoCard(this);
     if (__DEV__ && new URLSearchParams(window.location.search).has('layout')) {
@@ -154,7 +176,7 @@ export class UIScene extends Scene {
     this.built = [];
     this.texts = [];
     this.counters = [];
-    this.modeButtons = [];
+    this.modes = null;
     this.list = null;
     this.panel = null;
     this.buildTopBar(l.topBar);
@@ -186,20 +208,22 @@ export class UIScene extends Scene {
     bg.setOrigin(0, 0).setScale(1 / TEX_SCALE);
     // Резные концы плашки — по ~54 единицы с каждой стороны; счётчики — между ними.
     const inset = art ? 52 : 16;
-    const plusW = TOUCH_MIN * 0.62;
+    const plusW = Math.min(TOUCH_MIN * 0.62, r.h - 16);
     const x0 = r.x + inset;
     const room = r.w - inset * 2 - plusW - 6;
-    const slot = room / TOP_RES.length;
     const cy = r.y + r.h / 2;
+    let sx = x0;
     TOP_RES.forEach((x, i) => {
-      const counter = this.keep(new Counter(this, x0 + slot * i + 4, cy, { icon: x.icon, size: TYPE.number * 0.92, initial: getRes(this.state, x.res) }));
+      const slot = (room * x.weight) / TOP_WEIGHT;
+      const counter = this.keep(new Counter(this, sx + 4, cy, { icon: x.icon, size: TYPE.number * 0.85, initial: getRes(this.state, x.res) }));
       counter.setMaxWidth(slot - 10);
       this.counters.push({ res: x.res, c: counter });
       if (i > 0) {
         // Тонкий разделитель между счётчиками, как прорезь на плашке.
-        const sep = this.keep(this.add.rectangle(x0 + slot * i - 3, cy, 2, r.h * 0.42, color('bark-500'), 0.45));
+        const sep = this.keep(this.add.rectangle(sx - 3, cy, 2, r.h * 0.42, color('bark-500'), 0.45));
         sep.setOrigin(0.5);
       }
+      sx += slot;
     });
     const plus = this.keep(
       new Button(this, r.x + r.w - inset - plusW / 2 + 6, cy, {
@@ -208,6 +232,9 @@ export class UIScene extends Scene {
         label: '',
         icon: 'plus',
         variant: 'buy',
+        // Круглая иконка без плашки: плашка на такой высоте сминалась в зелёный ромб.
+        bare: true,
+        touchMin: TOUCH_MIN,
         onTap: () => this.toasts.push({ text: t('ui.soon'), key: 'soon' }),
       }),
     );
@@ -219,29 +246,24 @@ export class UIScene extends Scene {
     const panel = this.keep(new Panel(this, r.x, r.y, r.w, r.h));
     this.panel = panel;
     const pad = isArt(TEX.panel) ? 30 : 22;
-    // Переключатель количества — по центру сверху, как на макете.
-    const segW = Math.min(150, (r.w - pad * 2 - 24) / 3);
+    // Переключатель количества — три плашки в ряд по центру сверху, как на макетах.
+    const inner = r.w - pad * 2;
+    const segTotal = Math.min(420, inner);
     const segH = 52;
-    const segY = r.y + pad + segH / 2 + 4;
-    MODES.forEach((m, i) => {
-      const cx = r.x + r.w / 2 + (i - 1) * (segW + 12);
-      const b = this.keep(
-        new Button(this, cx, segY, {
-          w: segW,
-          h: segH,
-          label: t(m.key),
-          variant: m.mode === this.mode ? 'teal' : 'secondary',
-          onTap: () => this.setMode(m.mode),
-        }),
-      );
-      this.modeButtons.push({ mode: m.mode, b });
-    });
-    const rate = this.txt(r.x + r.w - pad - 6, segY, '', { size: TYPE.caption, color: 'ink-700', weight: '900', originX: 1 });
+    const segY = r.y + pad + segH / 2 + 2;
+    const modes = this.keep(
+      new Segmented<BuyMode>(this, r.x + r.w / 2, segY, segTotal, segH, MODES.map((m) => ({ value: m.mode, label: t(m.key) })), this.mode, (m) => this.setMode(m)),
+    );
+    this.modes = modes;
+    // Доход в секунду — справа от переключателя, если там есть место (на телефоне).
+    const rateRoom = (inner - segTotal) / 2 - 8;
+    const rate = this.txt(r.x + r.w - pad - 4, segY, '', { size: TYPE.caption, color: 'ink-700', weight: '700', originX: 1 });
     this.rateText = rate;
+    this.rateRoom = rateRoom;
     this.keep(rate);
-    if (r.w - pad * 2 < 3 * (segW + 12) + 140) rate.setVisible(false);
+    if (rateRoom < 72) rate.setVisible(false);
 
-    const top = segY + segH / 2 + 10 - r.y;
+    const top = segY + segH / 2 + 12 - r.y;
     const list = this.keep(new ScrollList(this, r.x + pad, r.y + top, { w: r.w - pad * 2, h: r.h - top - pad + 6, gap: 8, padTop: 2, padBottom: 6 }));
     this.list = list;
     this.fillList();
@@ -263,20 +285,28 @@ export class UIScene extends Scene {
     this.rows = [];
     const items = this.visibleItems();
     this.itemsKey = items.map((x) => x.def.id).join(',');
-    const rowH = list.listWidth < 360 ? 64 + TOUCH_MIN + 12 : 92;
+    const rowH = list.listWidth < ROW_COMPACT_W ? ROW_H_COMPACT : ROW_H_WIDE;
     for (const it of items) list.addRow(this.makeRow(it, list.listWidth, rowH, list), rowH);
     this.refreshRows();
   }
 
+  /**
+   * Карточка покупки. Две раскладки, обе по макетам:
+   * - узкая (ПК, панель слева): медальон, под ним «ур. N»; справа название, полоса до вехи
+   *   с «3/10» и зелёная кнопка цены во всю ширину колонки;
+   * - широкая (телефон, панель во всю ширину): медальон, название и «ур. N» над полосой,
+   *   кнопка цены справа.
+   * Каждая надпись ужимается под своё место, ничто ни на что не налезает.
+   */
   private makeRow(item: Item, w: number, h: number, list: ScrollList): GameObjects.Container {
     const row = new GameObjects.Container(this, 0, 0);
     const [a, b, c, d] = SLICE.card;
     const cw = w - 8;
     const bg = new GameObjects.NineSlice(this, 0, 0, TEX.card, undefined, cw * TEX_SCALE, h * TEX_SCALE, a, b, c, d).setOrigin(0, 0).setScale(1 / TEX_SCALE);
-    const compact = w < 360;
-    const medalD = compact ? 60 : h - 8;
-    const medalX = compact ? 36 : medalD / 2 + 6;
-    const medalY = compact ? 34 : h / 2;
+    const compact = w < ROW_COMPACT_W;
+    const medalD = compact ? 84 : h - 10;
+    const medalX = 10 + medalD / 2;
+    const medalY = compact ? 12 + medalD / 2 : h / 2;
     const mk = medalKey(item);
     const parts: GameObjects.GameObject[] = [bg];
     if (this.textures.exists(mk) && isArt(mk)) {
@@ -285,44 +315,55 @@ export class UIScene extends Scene {
       parts.push(new GameObjects.Image(this, medalX, medalY, TEX.medal).setDisplaySize(medalD * 0.9, medalD * 0.9));
       parts.push(new GameObjects.Image(this, medalX, medalY, iconTex(item.kind === 'gen' ? 'zhiva' : 'upgrades')).setDisplaySize(medalD * 0.5, medalD * 0.5));
     }
-    const textX = compact ? 72 : medalX + medalD / 2 + 12;
-    const right = cw - 10;
-    const btnW = compact ? Math.min(124, Math.max(100, w * 0.4)) : Math.min(176, Math.max(128, w * 0.3));
-    const btnH = compact ? TOUCH_MIN : h - 22;
-    const nameW = compact ? right - textX : right - btnW - 14 - textX;
-    const nameY = compact ? 34 : h * 0.32;
-    const name = this.txt(textX, nameY, t(textKey(item.kind, item.def.id)), { size: TYPE.body, color: 'ink-900', weight: '900', originX: 0 });
-    const lvl = this.txt(textX + nameW, nameY, '', { size: TYPE.caption, color: 'ink-700', weight: '900', originX: 1 });
+    const textX = medalX + medalD / 2 + (compact ? 10 : 12);
+    const right = cw - 12;
+    const btnW = compact ? right - textX : Math.min(190, Math.max(140, w * 0.28));
+    const btnH = compact ? ROW_BTN_H : h - 24;
+    // Правый край колонки текста: в узкой — край карточки, в широкой — до кнопки цены.
+    const colR = compact ? right : right - btnW - 16;
+    const colW = colR - textX;
+    // Узкая: три этажа — название, полоса (с «3/10» внутри), кнопка цены; между ними зазор.
+    const nameY = compact ? 24 : h * 0.31;
+    const barH = compact ? 26 : 28;
+    const barTop = compact ? 48 : h * 0.69 - barH / 2;
+    const lineY = compact ? barTop + barH / 2 : h * 0.69;
+    const name = this.txt(textX, nameY, t(textKey(item.kind, item.def.id)), { size: TYPE.body, color: 'ink-900', weight: '700', originX: 0 });
+    // «ур. N»: в узкой — под медальоном, в широкой — справа от названия.
+    const lvl = compact
+      ? this.txt(medalX, medalY + medalD / 2 + 16, '', { size: TYPE.caption * 0.9, color: 'ink-700', weight: '700', originX: 0.5 })
+      : this.txt(colR, nameY, '', { size: TYPE.caption, color: 'ink-700', weight: '700', originX: 1 });
     const fit = (): void => {
-      const roomW = nameW - lvl.width - 8;
-      name.setScale(name.width > roomW ? Math.max(0.55, roomW / name.width) : 1);
+      if (compact) {
+        fitWidth(lvl, medalD + 14);
+        fitWidth(name, colW);
+      } else {
+        fitWidth(lvl, colW * 0.4);
+        fitWidth(name, colW - (lvl.text ? lvl.displayWidth + 12 : 0));
+      }
     };
     parts.push(name, lvl);
     let bar: ProgressBar | null = null;
-    let count: GameObjects.Text | null = null;
-    const barY = compact ? h - 12 - btnH / 2 : h * 0.68;
     if (item.kind === 'gen') {
-      // Полоса до следующей отметки (10, 25, 50…) и «3/10» справа, как на макете.
-      const barX = compact ? 20 : textX;
-      const countW = 62;
-      const barW = Math.max(40, (compact ? right - btnW - 14 : textX + nameW) - barX - countW);
-      bar = new ProgressBar(this, barX, barY - 11, barW, 22);
-      count = this.txt(barX + barW + countW - 2, barY, '', { size: TYPE.caption, color: 'ink-900', weight: '900', originX: 1 });
-      parts.push(bar, count);
+      // Полоса до следующей отметки (10, 25, 50…) во всю колонку, «3/10» — на самой полосе:
+      // рядом с полосой подпись в узкой карточке налезала на кнопку цены.
+      bar = new ProgressBar(this, textX, barTop, colW, barH, true);
+      parts.push(bar);
     } else {
       const desc = t(textKey('upg', item.def.id, 'desc'), { v: effectText(item.def.effects[0]) });
-      const dt = this.txt(textX, barY, desc, { size: TYPE.caption, color: 'ink-700', weight: '800', originX: 0 });
-      const roomW = (compact ? right - btnW - 14 : nameW + textX) - textX;
-      if (dt.width > roomW) dt.setScale(Math.max(0.6, roomW / dt.width));
+      const dt = this.txt(textX, lineY, desc, { size: TYPE.caption, color: 'ink-700', weight: '600', originX: 0 });
+      fitWidth(dt, colW);
       parts.push(dt);
     }
-    const btn = new Button(this, right - btnW / 2, compact ? h - 12 - btnH / 2 : h / 2, {
+    const btnX = compact ? textX + btnW / 2 : right - btnW / 2;
+    const btnY = compact ? h - ROW_PAD - btnH / 2 : h / 2;
+    const btn = new Button(this, btnX, btnY, {
       w: btnW,
       h: btnH,
       label: '',
       price: '0',
       icon: 'zhiva',
       gate: list.gate,
+      touchMin: TOUCH_MIN,
       onTap: () => this.buy(item),
       onDenied: () => this.toasts.push({ text: t('ui.nomoney', { res: t(`res.${item.def.price.res}.name`) }), kind: 'warn', key: 'nomoney' }),
       onHold: (on) => {
@@ -335,7 +376,7 @@ export class UIScene extends Scene {
     });
     parts.push(btn);
     row.add(parts);
-    this.rows.push({ item, btn, bar, lvl, count, fit });
+    this.rows.push({ item, btn, bar, lvl, fit });
     return row;
   }
 
@@ -354,6 +395,7 @@ export class UIScene extends Scene {
       if (this.rateText?.visible) {
         const rates = resourceRates(s, collectMods(s, s.lastTickAt));
         this.rateText.setText(t('ui.rate', { v: fmt(rates.zhiva) }));
+        fitWidth(this.rateText, this.rateRoom);
       }
     }
     if (this.layout) sharpenTexts(this.texts, this.layout);
@@ -376,7 +418,7 @@ export class UIScene extends Scene {
         const prev = MILESTONES.reduce((acc, m) => (m <= owned ? m : acc), 0);
         r.lvl.setText(this.mode === 1 || q.count <= 1 ? t('ui.level', { n: owned }) : `${t('ui.level', { n: owned })} +${q.count}`);
         r.bar?.setValue(next ? (owned - prev) / (next - prev) : 1);
-        r.count?.setText(next ? `${owned}/${next}` : `${owned}`);
+        r.bar?.setLabel(next ? `${owned}/${next}` : `${owned}`);
         void generatorRate;
       } else {
         r.lvl.setText('');
@@ -396,8 +438,7 @@ export class UIScene extends Scene {
 
   private setMode(m: BuyMode): void {
     this.mode = m;
-    getSettings(this)?.update({ buyMode: m });
-    for (const x of this.modeButtons) x.b.setVariant(x.mode === m ? 'teal' : 'secondary');
+    this.modes?.select(m);
     this.refreshRows();
   }
 
@@ -418,7 +459,7 @@ export class UIScene extends Scene {
     const show = this.tab !== 'tree';
     for (const o of this.built) {
       if (o === this.tabs) continue;
-      const isPanelPart = this.panel && (o === this.panel || o === this.list || o === this.rateText || this.modeButtons.some((x) => x.b === o));
+      const isPanelPart = this.panel && (o === this.panel || o === this.list || o === this.rateText || o === this.modes);
       if (isPanelPart) (o as unknown as { setVisible: (v: boolean) => void }).setVisible(show);
     }
     this.game.events.emit('ui-panel', show);

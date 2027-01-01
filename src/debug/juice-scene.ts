@@ -264,11 +264,11 @@ export class JuiceScene extends Scene {
   private buildWorld(r: Rect): void {
     const cx = r.x + r.w / 2;
     // Подсказка гаснет после первого касания: иначе всплывающие числа ложатся прямо на неё.
-    const hint = this.keep(this.ui.text(cx, r.y + 28, 'Коснитесь Сердца', { size: TYPE.body, color: 'parch-100', stroke: 'ink-900', weight: '900', originY: 0 }));
+    const hint = this.keep(this.ui.text(cx, r.y + 28, 'Коснитесь Сердца', { size: TYPE.body, color: 'parch-100', stroke: 'ink-900', weight: '700', originY: 0 }));
     hint.setAlpha(this.taps > 0 ? 0 : 0.9);
     this.hint = hint;
     const stats = this.keep(
-      this.ui.text(r.x + 24, r.y + r.h - 16, '', { size: TYPE.caption, color: 'parch-100', stroke: 'ink-900', weight: '800', originX: 0, originY: 1, wrap: r.w - 48 }),
+      this.ui.text(r.x + 24, r.y + r.h - 16, '', { size: TYPE.caption, color: 'parch-100', stroke: 'ink-900', weight: '600', originX: 0, originY: 1, wrap: r.w - 48 }),
     );
     stats.setText(this.statsLine());
     this.statsText = stats;

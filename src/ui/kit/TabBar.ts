@@ -1,8 +1,9 @@
 /**
  * Нижние вкладки (S3.1): лента киновари и медальоны с иконками, как в макете главного экрана.
  *
- * - Активный медальон крупнее, в золотом ромбе, под ним подпись — игрок видит, где он,
- *   не только по цвету (навык game-ui-ux: «цвет — не единственный сигнал»).
+ * - Активный медальон крупнее, в золотом ромбе и поднят над лентой — игрок видит, где он,
+ *   не только по цвету (навык game-ui-ux: «цвет — не единственный сигнал»). Подписи под
+ *   медальоном нет, как на макетах: она вылезала за низ экрана. Название — по долгому нажатию.
  * - Касание срабатывает при отпускании и только если палец не уехал; долгое нажатие на любой
  *   вкладке показывает её название (onHold) — подсказка для иконок без подписи.
  * - Значок «!» или число на каждой вкладке (badge).
@@ -12,8 +13,8 @@
 import { GameObjects, type Input, type Scene } from 'phaser';
 import type { Rect } from '../layout.ts';
 import { GestureTracker } from '../model/gesture.ts';
-import { MOTION, TOUCH_MIN, TYPE } from '../theme.ts';
-import { eventTime, worldPoint } from './Button.ts';
+import { MOTION, TOUCH_MIN } from '../theme.ts';
+import { worldPoint } from './Button.ts';
 import { UiContext } from './context.ts';
 import { ICON_SIZE, SLICE, TEX, TEX_SCALE, activeRingShare, iconTex, isArt, type IconName } from './textures.ts';
 import { Badge } from './widgets.ts';
@@ -54,7 +55,6 @@ export class TabBar extends GameObjects.Container {
   readonly ui: UiContext;
   private ribbon: GameObjects.NineSlice | GameObjects.TileSprite;
   private ribbonH: number;
-  private label: GameObjects.Text;
   private tabs: Tab[] = [];
   private activeId: string;
   private rect: Rect = { x: 0, y: 0, w: 0, h: 0 };
@@ -101,8 +101,6 @@ export class TabBar extends GameObjects.Container {
       });
       this.tabs.push(tab);
     }
-    this.label = this.ui.text(0, 0, '', { size: TYPE.caption, color: 'parch-100', stroke: 'ink-900', weight: '900' });
-    this.add(this.label);
 
     scene.input.on('pointerdown', this.onDown, this);
     scene.input.on('pointermove', this.onMove, this);
@@ -179,7 +177,7 @@ export class TabBar extends GameObjects.Container {
     const art = isArt(TEX.medalActive);
     const maxD = art ? Math.min(this.rect.h + 32, this.step + 8) : Math.min(this.rect.h + 8, this.step - 6);
     const share = activeRingShare();
-    this.tabs.forEach((t, i) => {
+    this.tabs.forEach((t) => {
       const on = t.spec.id === this.activeId;
       const want = on ? (art ? MEDAL_ACTIVE_ART : MEDAL_ACTIVE) : MEDAL;
       const d = Math.max(40, Math.min(want, on ? maxD : Math.min(maxD, this.step - 6)));
@@ -194,18 +192,7 @@ export class TabBar extends GameObjects.Container {
       this.scene.tweens.killTweensOf(t.holder);
       t.holder.setScale(1).setDepth(on ? 1 : 0);
       if (on && animate) this.scene.tweens.add({ targets: t.holder, scale: { from: 0.8, to: 1 }, duration: 260, ease: 'Back.easeOut' });
-      if (on) {
-        this.label.setText(t.spec.label);
-        const maxW = Math.max(this.step * 1.4, 120);
-        const k = this.label.width > maxW ? maxW / this.label.width : 1;
-        this.label.setScale(k);
-        // Подпись под медальоном, но не ниже полосы вкладок: ниже — край экрана или жестовая зона.
-        const below = this.rect.h / 2 + ring * 0.5 + 4;
-        const lowest = this.rect.h - (this.label.height * k) / 2 - 2;
-        this.label.setPosition(this.step * (i + 0.5), Math.min(below, lowest));
-      }
     });
-    this.bringToTop(this.label);
   }
 
   private indexAt(wx: number, wy: number): number {
@@ -227,7 +214,7 @@ export class TabBar extends GameObjects.Container {
     if (i < 0) return;
     this.pointerId = p.id;
     this.pressedIdx = i;
-    this.gesture.down(w.x, w.y, eventTime(p));
+    this.gesture.down(w.x, w.y, this.scene.time.now);
     const h = this.tabs[i]!.holder;
     this.scene.tweens.killTweensOf(h);
     this.scene.tweens.add({ targets: h, scale: MOTION.pressScale, duration: MOTION.press, ease: 'Quad.easeOut' });
@@ -236,7 +223,7 @@ export class TabBar extends GameObjects.Container {
   private onMove(p: Input.Pointer): void {
     if (p.id !== this.pointerId) return;
     const w = worldPoint(this.scene, p);
-    const ev = this.gesture.move(w.x, w.y, eventTime(p));
+    const ev = this.gesture.move(w.x, w.y, this.scene.time.now);
     if (ev === 'drag-start') this.releasePress();
     else if (ev === 'long-press') this.hold(true);
   }
@@ -245,7 +232,7 @@ export class TabBar extends GameObjects.Container {
     if (p.id !== this.pointerId) return;
     this.pointerId = -1;
     const w = worldPoint(this.scene, p);
-    const ev = this.gesture.up(w.x, w.y, eventTime(p));
+    const ev = this.gesture.up(w.x, w.y, this.scene.time.now);
     const i = this.pressedIdx;
     if (ev === 'hold-end') this.hold(false);
     this.releasePress();

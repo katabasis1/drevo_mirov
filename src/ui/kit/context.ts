@@ -14,7 +14,7 @@ import { keyToDir, nextFocus, type Focusable } from '../model/focus.ts';
 import type { Layout, Rect } from '../layout.ts';
 import { LAYOUT_EVENT, getLayout, onSceneEnd, textResolution } from '../screen.ts';
 import { css, type PaletteToken } from '../palette.ts';
-import { FONT_TITLE, FONT_UI } from '../fonts.ts';
+import { FONT_TITLE, FONT_UI, TITLE_WEIGHT } from '../fonts.ts';
 import { TEXT_STROKE } from '../theme.ts';
 import { SLICE, TEX, TEX_SCALE, ensureUiTextures } from './textures.ts';
 
@@ -35,7 +35,7 @@ export interface TextOptions {
   font?: 'ui' | 'title';
   color?: PaletteToken;
   stroke?: PaletteToken | null;
-  weight?: '400' | '700' | '800' | '900';
+  weight?: '400' | '500' | '600' | '700';
   align?: 'left' | 'center' | 'right';
   /** Перенос по ширине, логические единицы. */
   wrap?: number;
@@ -116,7 +116,7 @@ export class UiContext {
     const tx = this.scene.add.text(x, y, s, {
       fontFamily: o.font === 'title' ? FONT_TITLE : FONT_UI,
       fontSize: `${o.size}px`,
-      fontStyle: o.font === 'title' ? '400' : (o.weight ?? '800'),
+      fontStyle: o.font === 'title' ? TITLE_WEIGHT : (o.weight ?? '600'),
       color: css(o.color ?? 'ink-900'),
       align: o.align ?? 'left',
       resolution: textResolution(this.layout),

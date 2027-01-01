@@ -74,17 +74,13 @@ async function mouse(cdp: Cdp, type: 'mousePressed' | 'mouseReleased' | 'mouseMo
   });
 }
 
-/**
- * Касание на holdMs по часам браузера: отпускание шлём, не дожидаясь ответа на нажатие.
- * CDP отвечает, только когда страница обработала событие, а кадр в Computer 400–600 мс —
- * иначе касание выходит долгим по `event.timeStamp` (см. tap в juice-check.ts).
- */
+/** Касание: нажать, подождать кадр (Phaser читает ввод в кадре), отпустить. */
 async function tap(cdp: Cdp, p: Pt | null, holdMs = 120): Promise<boolean> {
   if (!p) return false;
   await mouse(cdp, 'mouseMoved', p);
-  const down = mouse(cdp, 'mousePressed', p);
+  await mouse(cdp, 'mousePressed', p);
   await sleep(holdMs);
-  await Promise.all([down, mouse(cdp, 'mouseReleased', p)]);
+  await mouse(cdp, 'mouseReleased', p);
   await frames();
   return true;
 }

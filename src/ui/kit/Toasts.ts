@@ -131,7 +131,7 @@ export class Toasts extends GameObjects.Container {
     const [l, r, t, b] = SLICE.pill;
     const rim = new GameObjects.NineSlice(s, 0, 0, TEX.pill, undefined, 200, H * TEX_SCALE, l, r, t, b).setScale(1 / TEX_SCALE).setTint(color('ink-900'));
     const bg = new GameObjects.NineSlice(s, 0, 0, TEX.pill, undefined, 200, (H - 8) * TEX_SCALE, l, r, t, b).setScale(1 / TEX_SCALE).setTint(color(KIND[kind].fill));
-    const text = this.ui.text(0, 0, '', { size: TYPE.body, color: KIND[kind].text, weight: '900' });
+    const text = this.ui.text(0, 0, '', { size: TYPE.body, color: KIND[kind].text, weight: '700' });
     const root = new GameObjects.Container(s, this.cx, this.top, [rim, bg, text]);
     this.add(root);
     return { root, rim, bg, text, count: 0, slotY: this.top };

@@ -1,6 +1,6 @@
 import { GameObjects, Scene } from 'phaser';
 import { t } from '../i18n/index.ts';
-import { FONT_TITLE, FONT_UI } from '../ui/fonts.ts';
+import { FONT_TITLE, FONT_UI, TITLE_WEIGHT } from '../ui/fonts.ts';
 import { color, css } from '../ui/palette.ts';
 import { onLayout, sharpenTexts } from '../ui/screen.ts';
 import { ART } from '../art/manifest.ts';
@@ -33,6 +33,7 @@ export class PreloadScene extends Scene {
     this.title = this.add
       .text(0, 0, t('ui.game.title'), {
         fontFamily: FONT_TITLE,
+        fontStyle: TITLE_WEIGHT,
         fontSize: '56px',
         color: css('parch-100'),
         stroke: css('ink-900'),
@@ -40,7 +41,7 @@ export class PreloadScene extends Scene {
       })
       .setOrigin(0.5);
     this.hint = this.add
-      .text(0, 0, t('ui.loading'), { fontFamily: FONT_UI, fontSize: '22px', color: css('gold-300') })
+      .text(0, 0, t('ui.loading'), { fontFamily: FONT_UI, fontStyle: '600', fontSize: '22px', color: css('gold-300') })
       .setOrigin(0.5);
     this.bar = this.add.graphics();
 

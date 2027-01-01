@@ -4,6 +4,7 @@
  */
 import { GameObjects, type Scene, type Tweens } from 'phaser';
 import { CounterModel } from '../model/counter.ts';
+import { clampScale } from '../model/label-fit.ts';
 import { formatNum } from '../../core/format.ts';
 import type { NumLike } from '../../core/num.ts';
 import { getLocale } from '../../i18n/index.ts';
@@ -96,7 +97,8 @@ export class ProgressBar extends GameObjects.Container {
     this.fill = nine(scene, TEX.barFill, SLICE.bar, w, h).setOrigin(0, 0);
     this.add([this.track, this.fill]);
     const ui = UiContext.of(scene);
-    this.label = withLabel ? ui.text(w / 2, h / 2, '', { size: TYPE.caption, color: 'parch-100', stroke: 'ink-900', weight: '900' }) : null;
+    // Чуть выше середины: у текста снизу запас под тень, и «3/10» иначе съезжает к краю полосы.
+    this.label = withLabel ? ui.text(w / 2, h / 2 - 1.5, '', { size: TYPE.caption, color: 'parch-100', stroke: 'ink-900', weight: '700' }) : null;
     if (this.label) this.add(this.label);
     this.apply(0);
     this.once('destroy', () => this.stopFill());
@@ -135,8 +137,13 @@ export class ProgressBar extends GameObjects.Container {
     return this.target;
   }
 
+  /** Подпись на полосе («3/10»): ужимается, чтобы не вылезать за полосу ни по высоте, ни по ширине. */
   setLabel(s: string): this {
-    this.label?.setText(s);
+    const tx = this.label;
+    if (!tx || tx.text === s) return this;
+    tx.setText(s).setScale(1);
+    const k = Math.min(1, (this.bh + 2) / Math.max(1, tx.height), (this.bw - 16) / Math.max(1, tx.width));
+    tx.setScale(clampScale(k));
     return this;
   }
 
@@ -180,7 +187,7 @@ export class Counter extends GameObjects.Container {
       tx = ICON_SIZE * k + 8;
       this.add(this.icon);
     }
-    this.text = ui.text(tx, 0, '', { size, color: o.color ?? 'ink-900', weight: '900', originX: 0 });
+    this.text = ui.text(tx, 0, '', { size, color: o.color ?? 'ink-900', weight: '700', originX: 0 });
     this.add(this.text);
     this.render(scene.time.now);
     scene.events.on('update', this.tick, this);
@@ -249,7 +256,7 @@ export class Badge extends GameObjects.Container {
   constructor(scene: Scene, x: number, y: number, size = 40) {
     super(scene, x, y);
     const img = scene.add.image(0, 0, TEX.badge).setDisplaySize(size, size);
-    this.label = UiContext.of(scene).text(0, 1, '!', { size: Math.round(size * 0.62), color: 'parch-100', stroke: 'ink-900', weight: '900' });
+    this.label = UiContext.of(scene).text(0, 1, '!', { size: Math.round(size * 0.62), color: 'parch-100', stroke: 'ink-900', weight: '700' });
     this.add([img, this.label]);
     this.setVisible(false);
     scene.add.existing(this);
@@ -287,7 +294,7 @@ export class InfoCard extends GameObjects.Container {
     super(scene, 0, 0);
     this.ui = UiContext.of(scene);
     this.bg = nine(scene, TEX.cardHi, SLICE.card, 200, 100).setOrigin(0, 0);
-    this.title = this.ui.text(24, 20, '', { size: TYPE.body, color: 'ink-900', weight: '900', originX: 0, originY: 0 });
+    this.title = this.ui.text(24, 20, '', { size: TYPE.body, color: 'ink-900', weight: '700', originX: 0, originY: 0 });
     this.bodyText = this.ui.text(24, 64, '', { size: TYPE.body, color: 'ink-900', weight: '700', originX: 0, originY: 0, wrap: 400 });
     this.add([this.bg, this.title, this.bodyText]);
     this.setDepth(DEPTH.tooltip).setVisible(false);

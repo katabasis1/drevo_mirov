@@ -38,8 +38,7 @@ const TEX_DOT = 'fx-dot';
 
 // ---------------------------------------------------------------- настройки
 
-/** Система просит меньше движения: тряска и вспышки по умолчанию выключены. */
-export function prefersReducedMotion(): boolean {
+function prefersReducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
@@ -369,7 +368,7 @@ export class Juice {
     const text = this.scene.add.text(0, 0, '', {
       fontFamily: FONT_UI,
       fontSize: `${TYPE.number}px`,
-      fontStyle: '900',
+      fontStyle: '700',
       color: css('parch-100'),
       stroke: css('ink-900'),
       strokeThickness: TEXT_STROKE,

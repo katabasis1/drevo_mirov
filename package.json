@@ -33,8 +33,6 @@
     "sound-check": "node tools/shots/sound-check.ts"
   },
   "dependencies": {
-    "@fontsource/nunito": "^5.2.0",
-    "@fontsource/ruslan-display": "^5.2.0",
     "phaser": "4.3.0"
   },
   "devDependencies": {

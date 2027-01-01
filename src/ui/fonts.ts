@@ -1,15 +1,20 @@
 /**
- * Шрифты по арт-библии (раздел 9), S2.9.
+ * Шрифты по арт-библии (раздел 9).
  *
  * Файлы — в public/fonts (WOFF, урезаны до латиницы, кириллицы и знаков; лицензия OFL рядом):
- *   Ruslan Display — заголовки; Nunito — всё остальное, переменная жирность 400–900.
+ *   Alegreya SC Bold — заголовки, названия ярусов и окон (книжная антиква с капителью);
+ *   Roboto Condensed — всё остальное, переменная жирность 400–800. Узкий гротеск в духе
+ *   PF Din Text Cond Pro из интерфейса Witcher 3: длинные русские слова влезают в узкие плашки.
  * Phaser рисует текст на canvas один раз: если шрифт ещё не загружен, текст так и останется
  * запасным. Поэтому main.ts ждёт loadFonts() до создания игры, но не дольше FONT_TIMEOUT_MS:
  * медленная сеть не должна держать загрузку — тогда работают запасные шрифты из списков ниже.
  * Пересобрать файлы: tools/fonts/subset.py (нужен python3 с fonttools).
  */
-export const FONT_TITLE = '"Ruslan Display", "Georgia", serif';
-export const FONT_UI = '"Nunito", "Trebuchet MS", "Segoe UI", sans-serif';
+export const FONT_TITLE = '"Alegreya SC", "Georgia", serif';
+export const FONT_UI = '"Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif';
+
+/** Жирность заголовков: у Alegreya SC в игре только Bold. */
+export const TITLE_WEIGHT = '700';
 
 export const FONT_TIMEOUT_MS = 3000;
 
@@ -20,8 +25,8 @@ interface FontFile {
 }
 
 const FILES: readonly FontFile[] = [
-  { family: 'Ruslan Display', file: 'fonts/ruslan-display.woff', weight: '400' },
-  { family: 'Nunito', file: 'fonts/nunito.woff', weight: '400 900' },
+  { family: 'Alegreya SC', file: 'fonts/alegreya-sc-bold.woff', weight: '700' },
+  { family: 'Roboto Condensed', file: 'fonts/roboto-condensed.woff', weight: '400 800' },
 ];
 
 export interface FontsResult {

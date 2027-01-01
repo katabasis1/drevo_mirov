@@ -5,7 +5,7 @@ import { growTier, tap } from '../core/actions.ts';
 import { formatNum } from '../core/format.ts';
 import { canAfford, type Cost } from '../core/state.ts';
 import { getLocale, t } from '../i18n/index.ts';
-import { FONT_TITLE, FONT_UI } from '../ui/fonts.ts';
+import { FONT_TITLE, FONT_UI, TITLE_WEIGHT } from '../ui/fonts.ts';
 import { iconTex, TEX } from '../ui/kit/textures.ts';
 import type { Layout } from '../ui/layout.ts';
 import { color, css } from '../ui/palette.ts';
@@ -34,6 +34,12 @@ const ROOTS_TUCK = 40;
 const DRAG_START = 14;
 /** Фон сдвигается за стволом на эту долю (параллакс). */
 const PARALLAX = 0.06;
+
+/** Где стоит граница верхнего открытого и запертого ярусов: доля высоты области мира сверху. */
+const HOME_AT = 0.42;
+
+/** Связка «Вырастить ярус» при масштабе 1, логические единицы: название с замком, медальон, цена. */
+const GROW = { name: 30, medal: 124, price: 26, gap: 10 } as const;
 
 /** Сколько ярусов нарисовано (на остальные интерьеров пока нет). */
 const PAINTED_TIERS = 3;
@@ -69,6 +75,19 @@ export class WorldScene extends Scene {
   private builtTiers = -1;
   private drag: { id: number; y0: number; tree0: number; moved: boolean } | null = null;
   private fallback = false;
+  /** Кнопка «Вырастить ярус»: раскладывается после того, как ствол встал «домой». */
+  private growUi: {
+    x: number;
+    hollowTop: number;
+    hollowBottom: number;
+    name: GameObjects.Text;
+    lock: GameObjects.Image;
+    medal: GameObjects.Image;
+    icon: GameObjects.Image;
+    glow: GameObjects.Arc;
+    price: GameObjects.Text;
+    hit: Hit;
+  } | null = null;
 
   constructor() {
     super(SCENE.world);
@@ -112,6 +131,7 @@ export class WorldScene extends Scene {
     this.build();
     this.tree.x = l.world.x + l.world.w / 2;
     this.placeHome(l);
+    this.layoutGrow(l);
     sharpenTexts(this.texts, l);
   }
 
@@ -127,6 +147,7 @@ export class WorldScene extends Scene {
     this.tree.removeAll(true);
     this.texts = [];
     this.hits = [];
+    this.growUi = null;
     this.builtTiers = this.state.tiers;
     if (this.fallback) return this.buildFallback();
     const { open, locked } = this.tierPlan();
@@ -168,7 +189,7 @@ export class WorldScene extends Scene {
     const crownBottom = top(pieces - 1) + G.crown.h * CROWN_DROP;
     this.tree.add(this.add.image(0, crownBottom, W.crown).setOrigin(0.5, 1));
 
-    if (locked) this.buildGrow(locked, hcx, top(pieces - 1) + (hy1 + hy2) / 2, hh);
+    if (locked) this.buildGrow(locked, hcx, top(pieces - 1) + hy1, top(pieces - 1) + hy2);
 
     // Пределы прокрутки в пикселях ассета: от верха кроны до низа корней.
     this.contentTop = crownBottom - G.crown.h;
@@ -180,26 +201,77 @@ export class WorldScene extends Scene {
   private contentBottom = 0;
   private focusY = 0;
 
-  /** Кнопка «Вырастить ярус» в запертом дупле: замок, медальон со стрелкой и цена. */
-  private buildGrow(no: number, x: number, y: number, hh: number): void {
+  /**
+   * Кнопка «Вырастить ярус» в запертом дупле: название с замком, медальон со стрелкой и цена.
+   * Здесь только создаётся; где и какого размера — решает layoutGrow, когда ствол встал «домой».
+   */
+  private buildGrow(no: number, x: number, hollowTop: number, hollowBottom: number): void {
     const def = TIER_BY_NO.get(no);
     if (!def) return;
-    const u = 1 / this.k; // логическая единица в пикселях ассета
-    const d = 128 * u;
-    const medal = this.add.image(x, y, TEX.medalActive).setDisplaySize(d * 1.25, d * 1.25);
-    const icon = this.add.image(x, y, iconTex('upgrades')).setDisplaySize(d * 0.5, d * 0.5);
-    const lock = this.add.image(x, y - d * 0.95, iconTex('lock')).setDisplaySize(d * 0.55, d * 0.55);
-    const glow = this.add.circle(x, y, d * 0.75, color('gold-300'), 0.18);
+    const medal = this.add.image(x, 0, TEX.medalActive);
+    const icon = this.add.image(x, 0, iconTex('upgrades'));
+    const lock = this.add.image(x, 0, iconTex('lock'));
+    const glow = this.add.circle(x, 0, 10, color('gold-300'), 0.18);
     this.tweens.add({ targets: glow, scale: 1.25, alpha: 0.05, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    const name = this.label(x, y - hh * 0.36, t(`tier.${def.id}.name`), 30 * u, true);
+    const name = this.label(x, 0, t(`tier.${def.id}.name`), GROW.name, true);
     const cost = Object.entries(def.growCost as Cost)
       .map(([res, v]) => `${formatNum(v, { locale: getLocale() })} ${t(`res.${res}.name`)}`)
       .join(' · ');
-    const price = this.label(x, y + d * 0.92, cost, 26 * u, false);
+    const price = this.label(x, 0, cost, GROW.price, false);
     const ok = canAfford(this.state, def.growCost as Cost);
     price.setColor(css(ok ? 'zhiva-300' : 'parch-300'));
     this.tree.add([glow, medal, icon, lock, name, price]);
-    this.hits.push({ x: x - d * 0.6, y: y - d * 0.6, w: d * 1.2, h: d * 1.2, on: () => this.grow(medal) });
+    const hit: Hit = { x: 0, y: 0, w: 0, h: 0, on: () => this.grow(medal) };
+    this.hits.push(hit);
+    this.growUi = { x, hollowTop, hollowBottom, name, lock, medal, icon, glow, price, hit };
+  }
+
+  /**
+   * Уложить «Вырастить ярус» в ту часть запертого дупла, которую видно, когда ствол «дома».
+   * Раньше название стояло у верхнего края дупла и уходило под верхнюю плашку. Теперь связка
+   * стоит снизу вверх от нижнего края дупла и уменьшается, если видимая часть низкая (планшет).
+   */
+  private layoutGrow(l: Layout): void {
+    const g = this.growUi;
+    if (!g) return;
+    const k = this.k;
+    const u = 1 / k; // логическая единица в пикселях ассета
+    // Видимая часть дупла в логических единицах при стволе «дома».
+    const screenTop = Math.max(l.world.y + 8, this.homeY + g.hollowTop * k);
+    const screenBottom = this.homeY + g.hollowBottom * k - 10;
+    const room = Math.max(0, screenBottom - screenTop);
+    const natural = GROW.name + GROW.gap + GROW.medal + GROW.gap + GROW.price;
+    const s = Math.max(0.55, Math.min(1, room / natural));
+    const x = g.x;
+    let y = screenBottom; // снизу вверх, в логических единицах экрана
+    const toTree = (sy: number): number => (sy - this.homeY) * u;
+    // Цена.
+    const priceH = GROW.price * s;
+    g.price.setFontSize(Math.round(GROW.price * s * u)).setStroke(css('ink-900'), Math.max(2, Math.round(GROW.price * s * u * 0.2)));
+    g.price.setPosition(x, toTree(y - priceH / 2));
+    y -= priceH + GROW.gap * s;
+    // Медальон со стрелкой и свечение.
+    const md = GROW.medal * s;
+    const my = toTree(y - md / 2);
+    g.medal.setPosition(x, my).setDisplaySize(md * u, md * u);
+    g.icon.setPosition(x, my).setDisplaySize(md * 0.4 * u, md * 0.4 * u);
+    g.glow.setPosition(x, my).setRadius(md * 0.6 * u);
+    g.hit.x = x - md * 0.5 * u;
+    g.hit.y = my - md * 0.5 * u;
+    g.hit.w = md * u;
+    g.hit.h = md * u;
+    y -= md + GROW.gap * s;
+    // Название с замком перед ним — одной строкой, не шире дупла.
+    const nameH = GROW.name * s;
+    g.name.setFontSize(Math.round(GROW.name * s * u)).setStroke(css('ink-900'), Math.max(2, Math.round(GROW.name * s * u * 0.2)));
+    const lockD = nameH * 1.15;
+    const maxW = (G.trunk.hollow[2] - G.trunk.hollow[0]) * 0.8;
+    const nameW = Math.min(g.name.width, maxW - (lockD + 8) * u);
+    g.name.setScale(g.name.width > nameW ? nameW / g.name.width : 1);
+    const total = lockD * u + 8 * u + g.name.displayWidth;
+    const ny = toTree(y - nameH / 2);
+    g.lock.setPosition(x - total / 2 + (lockD * u) / 2, ny).setDisplaySize(lockD * u, lockD * u);
+    g.name.setPosition(x - total / 2 + lockD * u + 8 * u + g.name.displayWidth / 2, ny);
   }
 
   private label(x: number, y: number, s: string, size: number, title: boolean): GameObjects.Text {
@@ -207,7 +279,7 @@ export class WorldScene extends Scene {
       .text(x, y, s, {
         fontFamily: title ? FONT_TITLE : FONT_UI,
         fontSize: `${Math.round(size)}px`,
-        fontStyle: title ? 'normal' : '900',
+        fontStyle: title ? TITLE_WEIGHT : '700',
         color: css('parch-100'),
         stroke: css('ink-900'),
         strokeThickness: Math.max(2, Math.round(size * 0.2)),
@@ -226,7 +298,7 @@ export class WorldScene extends Scene {
     const hi = view.y - this.contentTop * k; // выше нельзя: крона оторвётся от верха
     this.minY = Math.min(lo, hi);
     this.maxY = Math.max(lo, hi);
-    this.homeY = this.clampY(view.y + view.h * 0.38 - this.focusY * k);
+    this.homeY = this.clampY(view.y + view.h * HOME_AT - this.focusY * k);
     this.setTreeY(this.homeY);
   }
 

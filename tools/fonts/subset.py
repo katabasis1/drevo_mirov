@@ -1,10 +1,13 @@
-"""Пересобрать шрифты игры (S2.9): урезать до латиницы, кириллицы и знаков, сохранить в WOFF.
+"""Пересобрать шрифты игры: урезать до латиницы, кириллицы и знаков, сохранить в WOFF.
 
     python3 tools/fonts/subset.py <папка с исходниками>
 
 Исходники (Google Fonts, лицензия OFL):
-  https://raw.githubusercontent.com/google/fonts/main/ofl/ruslandisplay/RuslanDisplay-Regular.ttf
-  https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito%5Bwght%5D.ttf  (сохранить как Nunito-wght.ttf)
+  https://raw.githubusercontent.com/google/fonts/main/ofl/robotocondensed/RobotoCondensed%5Bwght%5D.ttf
+      (сохранить как RobotoCondensed-wght.ttf) — интерфейс, числа, кнопки. Ближайшая свободная
+      замена PF Din Text Cond Pro из интерфейса Witcher 3.
+  https://raw.githubusercontent.com/google/fonts/main/ofl/alegreyasc/AlegreyaSC-Bold.ttf
+      — заголовки, названия ярусов и окон.
 WOFF, а не WOFF2: для WOFF2 fonttools нужен модуль brotli, а в Computer его нет. Разница ~25 %.
 """
 import os
@@ -24,7 +27,7 @@ OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'public', 'fonts')
 def build(src, dst, axes=None):
     font = TTFont(src, lazy=False)
     opt = subset.Options()
-    opt.layout_features = ['kern', 'liga', 'calt', 'locl', 'mark', 'mkmk']
+    opt.layout_features = ['kern', 'liga', 'calt', 'locl', 'mark', 'mkmk', 'lnum', 'tnum']
     opt.name_IDs = ['*']
     opt.notdef_outline = True
     s = subset.Subsetter(opt)
@@ -41,5 +44,5 @@ def build(src, dst, axes=None):
 
 if __name__ == '__main__':
     src = sys.argv[1] if len(sys.argv) > 1 else '.'
-    build(os.path.join(src, 'RuslanDisplay-Regular.ttf'), os.path.join(OUT, 'ruslan-display.woff'))
-    build(os.path.join(src, 'Nunito-wght.ttf'), os.path.join(OUT, 'nunito.woff'), {'wght': (400, 900)})
+    build(os.path.join(src, 'RobotoCondensed-wght.ttf'), os.path.join(OUT, 'roboto-condensed.woff'), {'wght': (400, 800)})
+    build(os.path.join(src, 'AlegreyaSC-Bold.ttf'), os.path.join(OUT, 'alegreya-sc-bold.woff'))

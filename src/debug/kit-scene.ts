@@ -316,8 +316,8 @@ export class KitScene extends Scene {
     const barX = compact ? 20 : textX;
     const barW = Math.max(40, right - btnW - 16 - barX);
     const nameW = compact ? right - textX : right - btnW - 16 - textX;
-    const name = this.ui.text(textX, compact ? 34 : 26, u.name, { size: TYPE.body, color: 'ink-900', weight: '900', originX: 0 });
-    const lvl = this.ui.text(textX + nameW, compact ? 34 : 26, '', { size: TYPE.caption, color: 'ink-700', weight: '800', originX: 1 });
+    const name = this.ui.text(textX, compact ? 34 : 26, u.name, { size: TYPE.body, color: 'ink-900', weight: '700', originX: 0 });
+    const lvl = this.ui.text(textX + nameW, compact ? 34 : 26, '', { size: TYPE.caption, color: 'ink-700', weight: '600', originX: 1 });
     const fitName = (): void => {
       // Уровень меняется при покупке: название ужимается так, чтобы с ним не сталкиваться.
       const room = nameW - lvl.width - 8;
